@@ -52,7 +52,11 @@ class NoticeReadStateService {
   Future<void> markRead(String notifId) async {
     await _migrateIfNeeded();
     final map = await _readIds();
-    map[notifId] = DateTime.now().millisecondsSinceEpoch;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final latest = map.values.isEmpty
+        ? null
+        : map.values.reduce((a, b) => a > b ? a : b);
+    map[notifId] = latest == null || now > latest ? now : latest + 1;
     final sorted = map.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final trimmed = Map<String, int>.fromEntries(sorted.take(_maxReadIds));

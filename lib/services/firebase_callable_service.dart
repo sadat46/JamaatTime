@@ -15,6 +15,7 @@ typedef FirebaseCallablePluginCaller =
     );
 
 typedef FirebaseIdTokenProvider = Future<String?> Function();
+typedef FirebaseReadyProvider = Future<bool> Function();
 
 class FirebaseCallableException implements Exception {
   const FirebaseCallableException({
@@ -44,6 +45,7 @@ class FirebaseCallableService {
     http.Client? httpClient,
     FirebaseIdTokenProvider? idTokenProvider,
     FirebaseCallablePluginCaller? pluginCaller,
+    FirebaseReadyProvider? firebaseReadyProvider,
     TargetPlatform? targetPlatformOverride,
     bool? isWebOverride,
     this.projectId = 'jaamattime',
@@ -55,12 +57,14 @@ class FirebaseCallableService {
              return user?.getIdToken();
            }),
        _pluginCaller = pluginCaller ?? _callWithPlugin,
+       _firebaseReadyProvider = firebaseReadyProvider ?? (() => firebaseReady),
        _targetPlatformOverride = targetPlatformOverride,
        _isWebOverride = isWebOverride;
 
   final http.Client _httpClient;
   final FirebaseIdTokenProvider _idTokenProvider;
   final FirebaseCallablePluginCaller _pluginCaller;
+  final FirebaseReadyProvider _firebaseReadyProvider;
   final TargetPlatform? _targetPlatformOverride;
   final bool? _isWebOverride;
   final String projectId;
@@ -70,7 +74,7 @@ class FirebaseCallableService {
     Map<String, dynamic> data = const <String, dynamic>{},
     String region = 'us-central1',
   ]) async {
-    if (!await firebaseReady) {
+    if (!await _firebaseReadyProvider()) {
       throw const FirebaseCallableException(
         code: 'unavailable',
         message: 'Firebase is not initialized.',

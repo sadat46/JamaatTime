@@ -100,8 +100,8 @@ Per reminder type, five sound modes (0=custom, 1=system, 2=silent, 3=custom_2, 4
 
 ```sh
 flutter analyze lib/ test/
-flutter test                                    # 4 pre-existing failures unrelated to most work (notice_read_state, firebase_callable)
-flutter test test/services/notifications/       # 13 tests — must stay green for any notification change
+flutter test                                    # all green — the old notice_read_state / firebase_callable failures are fixed
+flutter test test/services/notifications/       # 25 tests — must stay green for any notification change
 flutter build apk --debug                       # ~50s incremental, ~5min cold
 flutter build apk --release                     # uses android/key.properties → keystore (do not regenerate)
 ```
