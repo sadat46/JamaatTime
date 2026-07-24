@@ -18,7 +18,55 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nav_calendar => 'Calendar';
 
   @override
+  String get nav_qibla => 'Qibla';
+
+  @override
   String get nav_others => 'Others';
+
+  @override
+  String get qibla_title => 'Qibla Direction';
+
+  @override
+  String qibla_bearingFromNorth(String degrees) {
+    return '$degrees° from North';
+  }
+
+  @override
+  String get qibla_alignHint =>
+      'Turn until the needle lines up with the Kaaba marker.';
+
+  @override
+  String get qibla_kaabaLabel => 'Kaaba';
+
+  @override
+  String get qibla_northLabel => 'N';
+
+  @override
+  String get qibla_calibrateTitle => 'Compass needs calibration';
+
+  @override
+  String get qibla_calibrateBody =>
+      'Move your phone in a figure-8 motion a few times, away from metal and magnets.';
+
+  @override
+  String get qibla_noCompassTitle => 'No compass sensor';
+
+  @override
+  String get qibla_noCompassBody =>
+      'This device has no compass, so the dial cannot turn on its own. Face the direction shown above using a compass or a map.';
+
+  @override
+  String get qibla_locationMissingTitle => 'Location needed';
+
+  @override
+  String get qibla_locationMissingBody =>
+      'The Qibla is calculated from your location. Turn on GPS or set your city in Settings.';
+
+  @override
+  String get qibla_enableLocation => 'Turn on location';
+
+  @override
+  String get qibla_retry => 'Try again';
 
   @override
   String get settings_languageSection => 'Language';

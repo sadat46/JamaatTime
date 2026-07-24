@@ -8,6 +8,7 @@ import 'screens/ebadat/ebadat_screen.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'features/qibla/presentation/qibla_screen.dart';
 import 'package:home_widget/home_widget.dart';
 import 'services/notifications/notification_service.dart';
 import 'services/notifications/fcm/fcm_service.dart';
@@ -176,11 +177,13 @@ class _MainScaffoldState extends State<MainScaffold> {
       case 1:
         return const EbadatScreen();
       case 2:
-        return const CalendarScreen();
+        return QiblaScreen(isActive: _selectedIndex == 2);
       case 3:
+        return const CalendarScreen();
+      case 4:
         return const ProfileScreen();
       default:
-        throw RangeError.index(index, const [0, 1, 2, 3], 'index');
+        throw RangeError.index(index, const [0, 1, 2, 3, 4], 'index');
     }
   }
 
@@ -208,7 +211,7 @@ class _MainScaffoldState extends State<MainScaffold> {
     return Scaffold(
       body: Stack(
         children: [
-          for (var index = 0; index < 4; index++)
+          for (var index = 0; index < 5; index++)
             if (_builtTabIndexes.contains(index))
               KeyedSubtree(
                 key: ValueKey<String>('main-tab-$index'),
@@ -256,11 +259,15 @@ class _MainScaffoldState extends State<MainScaffold> {
               label: strings.nav_ebadat,
             ),
             BottomNavigationBarItem(
-              icon: _navIcon(2, Icons.calendar_month),
+              icon: _navIcon(2, Icons.explore),
+              label: strings.nav_qibla,
+            ),
+            BottomNavigationBarItem(
+              icon: _navIcon(3, Icons.calendar_month),
               label: strings.nav_calendar,
             ),
             BottomNavigationBarItem(
-              icon: _navIcon(3, Icons.more_horiz),
+              icon: _navIcon(4, Icons.more_horiz),
               label: strings.nav_others,
             ),
           ],

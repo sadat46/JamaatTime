@@ -3,6 +3,7 @@ package com.sadat.jamaattime
 import android.view.WindowManager
 import com.sadat.jamaattime.autovibration.AutoVibrationPlugin
 import com.sadat.jamaattime.familysafety.FamilySafetyChannel
+import com.sadat.jamaattime.qibla.QiblaCompassChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -42,5 +43,6 @@ class MainActivity : FlutterActivity() {
         ExactAlarmSettingsChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         AutoVibrationPlugin(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         FamilySafetyChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        QiblaCompassChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
     }
 }

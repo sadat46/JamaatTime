@@ -116,11 +116,95 @@ abstract class AppLocalizations {
   /// **'Calendar'**
   String get nav_calendar;
 
+  /// Bottom navigation label for the Qibla finder tab
+  ///
+  /// In en, this message translates to:
+  /// **'Qibla'**
+  String get nav_qibla;
+
   /// Bottom navigation label for the Others tab
   ///
   /// In en, this message translates to:
   /// **'Others'**
   String get nav_others;
+
+  /// App bar title on the Qibla finder screen
+  ///
+  /// In en, this message translates to:
+  /// **'Qibla Direction'**
+  String get qibla_title;
+
+  /// Numeric Qibla bearing readout, e.g. 278° from North
+  ///
+  /// In en, this message translates to:
+  /// **'{degrees}° from North'**
+  String qibla_bearingFromNorth(String degrees);
+
+  /// Instruction shown under the live compass dial
+  ///
+  /// In en, this message translates to:
+  /// **'Turn until the needle lines up with the Kaaba marker.'**
+  String get qibla_alignHint;
+
+  /// Label for the Kaaba marker on the dial
+  ///
+  /// In en, this message translates to:
+  /// **'Kaaba'**
+  String get qibla_kaabaLabel;
+
+  /// Single-letter north marker on the compass dial
+  ///
+  /// In en, this message translates to:
+  /// **'N'**
+  String get qibla_northLabel;
+
+  /// Heading shown when sensor accuracy is low
+  ///
+  /// In en, this message translates to:
+  /// **'Compass needs calibration'**
+  String get qibla_calibrateTitle;
+
+  /// Figure-8 calibration instruction
+  ///
+  /// In en, this message translates to:
+  /// **'Move your phone in a figure-8 motion a few times, away from metal and magnets.'**
+  String get qibla_calibrateBody;
+
+  /// Heading shown on devices without a magnetometer
+  ///
+  /// In en, this message translates to:
+  /// **'No compass sensor'**
+  String get qibla_noCompassTitle;
+
+  /// Explanation and workaround when no magnetometer exists
+  ///
+  /// In en, this message translates to:
+  /// **'This device has no compass, so the dial cannot turn on its own. Face the direction shown above using a compass or a map.'**
+  String get qibla_noCompassBody;
+
+  /// Heading shown when no coordinates are available
+  ///
+  /// In en, this message translates to:
+  /// **'Location needed'**
+  String get qibla_locationMissingTitle;
+
+  /// Explanation when the Qibla bearing cannot be computed
+  ///
+  /// In en, this message translates to:
+  /// **'The Qibla is calculated from your location. Turn on GPS or set your city in Settings.'**
+  String get qibla_locationMissingBody;
+
+  /// Button that opens the system location settings
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on location'**
+  String get qibla_enableLocation;
+
+  /// Button that retries resolving the location
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get qibla_retry;
 
   /// Section header for the language picker in Settings
   ///

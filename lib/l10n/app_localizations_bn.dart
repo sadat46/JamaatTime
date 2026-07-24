@@ -18,7 +18,55 @@ class AppLocalizationsBn extends AppLocalizations {
   String get nav_calendar => 'ক্যালেন্ডার';
 
   @override
+  String get nav_qibla => 'কিবলা';
+
+  @override
   String get nav_others => 'অন্যান্য';
+
+  @override
+  String get qibla_title => 'কিবলার দিক';
+
+  @override
+  String qibla_bearingFromNorth(String degrees) {
+    return 'উত্তর থেকে $degrees°';
+  }
+
+  @override
+  String get qibla_alignHint =>
+      'কাবা চিহ্নের সাথে কাঁটা মিলে না যাওয়া পর্যন্ত ঘুরুন।';
+
+  @override
+  String get qibla_kaabaLabel => 'কাবা';
+
+  @override
+  String get qibla_northLabel => 'উ';
+
+  @override
+  String get qibla_calibrateTitle => 'কম্পাস ক্যালিব্রেট করা প্রয়োজন';
+
+  @override
+  String get qibla_calibrateBody =>
+      'ধাতব বস্তু ও চুম্বক থেকে দূরে গিয়ে ফোনটি কয়েকবার ৮ আকৃতিতে ঘোরান।';
+
+  @override
+  String get qibla_noCompassTitle => 'কম্পাস সেন্সর নেই';
+
+  @override
+  String get qibla_noCompassBody =>
+      'এই ফোনে কম্পাস নেই, তাই কাঁটা নিজে থেকে ঘুরবে না। উপরে দেখানো দিকটি কম্পাস বা মানচিত্র দিয়ে মিলিয়ে নিন।';
+
+  @override
+  String get qibla_locationMissingTitle => 'অবস্থান প্রয়োজন';
+
+  @override
+  String get qibla_locationMissingBody =>
+      'আপনার অবস্থান থেকে কিবলা নির্ণয় করা হয়। জিপিএস চালু করুন অথবা সেটিংসে আপনার শহর নির্বাচন করুন।';
+
+  @override
+  String get qibla_enableLocation => 'লোকেশন চালু করুন';
+
+  @override
+  String get qibla_retry => 'আবার চেষ্টা করুন';
 
   @override
   String get settings_languageSection => 'ভাষা';
