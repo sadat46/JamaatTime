@@ -35,7 +35,9 @@ class AutoVibrationPlugin(messenger: BinaryMessenger, private val context: Conte
                     val prayer = m["prayer"] as? String ?: return@mapNotNull null
                     val start = (m["startEpoch"] as? Number)?.toLong() ?: return@mapNotNull null
                     val end = (m["endEpoch"] as? Number)?.toLong() ?: return@mapNotNull null
-                    AutoVibrationScheduler.Window(prayer, start, end)
+                    // Absent for pre-horizon callers, which only ever send day 0.
+                    val dayOffset = (m["dayOffset"] as? Number)?.toInt() ?: 0
+                    AutoVibrationScheduler.Window(prayer, start, end, dayOffset)
                 }
                 AutoVibrationScheduler.schedule(context, windows)
                 result.success(null)

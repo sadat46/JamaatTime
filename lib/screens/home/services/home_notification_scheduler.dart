@@ -5,7 +5,9 @@ import '../../../core/timezone_bootstrap.dart';
 import '../../../models/jamaat_location.dart';
 import '../../../models/location_config.dart';
 import '../../../services/auto_vibration_service.dart';
+import '../../../services/notifications/notification_ids.dart';
 import '../../../services/notifications/notification_service.dart';
+import '../../../services/notifications/reminders/jamaat_schedule_cache.dart';
 
 typedef ScheduleAllNotifications =
     Future<bool> Function({
@@ -13,9 +15,13 @@ typedef ScheduleAllNotifications =
       Map<String, DateTime?>? tomorrowPrayerTimes,
       Map<String, dynamic>? todayJamaatTimes,
       Map<String, dynamic>? tomorrowJamaatTimes,
+      List<Map<String, DateTime?>>? dailyPrayerTimes,
     });
 typedef RescheduleAutoVibration =
-    Future<void> Function(Map<String, dynamic>? jamaatTimes);
+    Future<void> Function(
+      Map<String, dynamic>? jamaatTimes, {
+      List<Map<String, dynamic>?>? dailyJamaatTimes,
+    });
 typedef ScheduleJamaatNotifications =
     Future<void> Function({
       Map<String, dynamic>? todayJamaatTimes,
@@ -67,6 +73,7 @@ class HomeNotificationScheduler {
     required Map<String, DateTime?>? tomorrowPrayerTimes,
     required Map<String, dynamic>? jamaatTimes,
     Map<String, dynamic>? tomorrowJamaatTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
     required JamaatLocation jamaatLocation,
     required String? currentPlaceName,
     required LocationConfig? locationConfig,
@@ -76,6 +83,7 @@ class HomeNotificationScheduler {
       selectedDate: selectedDate,
       prayerTimes: prayerTimes,
       tomorrowPrayerTimes: tomorrowPrayerTimes,
+      dailyPrayerTimes: dailyPrayerTimes,
       jamaatTimes: jamaatTimes,
       tomorrowJamaatTimes: tomorrowJamaatTimes,
       jamaatLocation: jamaatLocation,
@@ -90,6 +98,7 @@ class HomeNotificationScheduler {
     required Map<String, DateTime?>? tomorrowPrayerTimes,
     required Map<String, dynamic>? jamaatTimes,
     Map<String, dynamic>? tomorrowJamaatTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
     required JamaatLocation jamaatLocation,
     required String? currentPlaceName,
     required LocationConfig? locationConfig,
@@ -134,12 +143,16 @@ class HomeNotificationScheduler {
       tomorrowPrayerTimes: tomorrowPrayerTimes == null
           ? null
           : Map<String, DateTime?>.from(tomorrowPrayerTimes),
+      dailyPrayerTimes: dailyPrayerTimes == null
+          ? null
+          : [for (final day in dailyPrayerTimes) Map<String, DateTime?>.from(day)],
       jamaatTimes: jamaatTimes == null
           ? null
           : Map<String, dynamic>.from(jamaatTimes),
       tomorrowJamaatTimes: tomorrowJamaatTimes == null
           ? null
           : Map<String, dynamic>.from(tomorrowJamaatTimes),
+      jamaatScope: jamaatLocation.scopeKey,
       locationConfig: locationConfig,
     );
 
@@ -190,6 +203,7 @@ class HomeNotificationScheduler {
       tomorrowPrayerTimes: schedule.tomorrowPrayerTimes,
       todayJamaatTimes: schedule.jamaatTimes,
       tomorrowJamaatTimes: schedule.tomorrowJamaatTimes,
+      dailyPrayerTimes: schedule.dailyPrayerTimes,
     );
 
     final isLatestRequest = _pendingSchedule == null;
@@ -201,7 +215,40 @@ class HomeNotificationScheduler {
 
     if (isLatestRequest) {
       await (_rescheduleAutoVibration ?? AutoVibrationService().reschedule)
-          .call(schedule.jamaatTimes);
+          .call(
+            schedule.jamaatTimes,
+            dailyJamaatTimes: await _resolveDailyJamaat(schedule),
+          );
+    }
+  }
+
+  /// Jamaat times for the whole horizon, from the same persistent cache the
+  /// jamaat reminder scheduler reads, so vibration windows and reminders can
+  /// never disagree about which days are covered.
+  Future<List<Map<String, dynamic>?>?> _resolveDailyJamaat(
+    _PendingNotificationSchedule schedule,
+  ) async {
+    final scope = schedule.jamaatScope;
+    if (scope == null) return null;
+    try {
+      final cached = await JamaatScheduleCache.instance.readHorizon(
+        scope: scope,
+        startDate: schedule.today,
+        days: NotificationIds.horizonDays,
+      );
+      return [
+        for (var day = 0; day < cached.length; day++)
+          switch (day) {
+            0 when schedule.jamaatTimes?.isNotEmpty ?? false =>
+              schedule.jamaatTimes,
+            1 when schedule.tomorrowJamaatTimes?.isNotEmpty ?? false =>
+              schedule.tomorrowJamaatTimes,
+            _ => cached[day],
+          },
+      ];
+    } catch (_) {
+      // Vibration falls back to the single-day path below.
+      return null;
     }
   }
 
@@ -258,8 +305,10 @@ class _PendingNotificationSchedule {
     required this.scheduleKey,
     required this.prayerTimes,
     required this.tomorrowPrayerTimes,
+    required this.dailyPrayerTimes,
     required this.jamaatTimes,
     required this.tomorrowJamaatTimes,
+    required this.jamaatScope,
     required this.locationConfig,
   });
 
@@ -267,7 +316,9 @@ class _PendingNotificationSchedule {
   final String scheduleKey;
   final Map<String, DateTime?> prayerTimes;
   final Map<String, DateTime?>? tomorrowPrayerTimes;
+  final List<Map<String, DateTime?>>? dailyPrayerTimes;
   final Map<String, dynamic>? jamaatTimes;
   final Map<String, dynamic>? tomorrowJamaatTimes;
+  final String? jamaatScope;
   final LocationConfig? locationConfig;
 }

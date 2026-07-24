@@ -16,6 +16,11 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Cheap and idempotent (KEEP policy). Doing it on every launch is what
+        // recovers users whose periodic work was cancelled by the system or was
+        // never enqueued because they placed the widget on an older build.
+        BackgroundWork.ensureScheduled(applicationContext)
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             channelName

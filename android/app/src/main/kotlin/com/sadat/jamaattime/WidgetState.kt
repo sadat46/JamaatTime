@@ -23,6 +23,17 @@ data class RawSchedule(
     val fajrDayAfterTomorrow: Long = 0L,
     val islamicDate: String = "-",
     val islamicDateTomorrow: String = "-",
+    /// Rolling multi-day payload, ascending by date. Empty when the widget data
+    /// was written by a build predating the ring.
+    val horizon: List<HorizonDay> = emptyList(),
+)
+
+/// One day of the rolling horizon ring written by WidgetService.
+data class HorizonDay(
+    val midnight: Long,
+    val periods: Map<String, Long>,
+    val jamaat: Map<String, Long>,
+    val islamicDate: String,
 )
 
 data class Localization(
@@ -128,8 +139,19 @@ object WidgetState {
         return if (candidates.isEmpty()) now + 60_000L else candidates.min()
     }
 
+    /// Rolls [raw] forward to [todayMidnight] using the multi-day ring written
+    /// by WidgetService, falling back to the old single-day promotion.
+    ///
+    /// The ring is what keeps the widget alive when no Dart refresh has run for
+    /// days: the previous scheme could only promote tomorrow→today once and
+    /// then froze on stale data forever. Returns null when no stored day matches
+    /// today, which is the genuine "we are out of data" case.
     fun promoteNextDayIfAvailable(raw: RawSchedule, todayMidnight: Long): RawSchedule? {
         if (!isNewLocalDay(raw.computeDay, todayMidnight)) return null
+
+        selectDayForMidnight(raw, todayMidnight)?.let { return it }
+
+        // Pre-ring payload (widget data written by an older build).
         if (raw.nextComputeDay != todayMidnight) return null
         if (!hasCompletePeriodPayload(raw.tomorrow)) return null
         return raw.copy(
@@ -138,6 +160,37 @@ object WidgetState {
             jamaatToday = raw.jamaatTomorrow,
             computeDay = raw.nextComputeDay,
             islamicDate = raw.islamicDateTomorrow,
+        )
+    }
+
+    /// Finds the ring entry whose midnight equals [todayMidnight] and rebuilds
+    /// the schedule around it. Requires the following day to be present too, so
+    /// the "next prayer" countdown can still cross midnight.
+    fun selectDayForMidnight(raw: RawSchedule, todayMidnight: Long): RawSchedule? {
+        val ring = raw.horizon
+        if (ring.size < 2) return null
+
+        val index = ring.indexOfFirst { it.midnight == todayMidnight }
+        if (index < 0 || index + 1 >= ring.size) return null
+
+        val day = ring[index]
+        if (!hasCompletePeriodPayload(day.periods)) return null
+
+        return raw.copy(
+            today = day.periods,
+            fajrTomorrow = ring[index + 1].periods["Fajr"] ?: 0L,
+            jamaatToday = day.jamaat,
+            computeDay = day.midnight,
+            islamicDate = day.islamicDate,
+            tomorrow = ring[index + 1].periods,
+            jamaatTomorrow = ring[index + 1].jamaat,
+            nextComputeDay = ring[index + 1].midnight,
+            fajrDayAfterTomorrow = if (index + 2 < ring.size) {
+                ring[index + 2].periods["Fajr"] ?: 0L
+            } else {
+                0L
+            },
+            islamicDateTomorrow = ring[index + 1].islamicDate,
         )
     }
 

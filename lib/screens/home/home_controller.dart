@@ -17,6 +17,7 @@ import '../../services/jamaat_service.dart';
 import '../../services/local_jamaat_service.dart';
 import '../../services/location_config_service.dart';
 import '../../services/location_service.dart';
+import '../../services/notifications/notification_ids.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../services/notifications/reminders/jamaat_schedule_cache.dart';
 import '../../services/notifications/reminders/jamaat_schedule_cache_writer.dart';
@@ -262,6 +263,7 @@ class HomeController extends ChangeNotifier {
         selectedDate: _selectedDate,
         prayerTimes: _times,
         tomorrowPrayerTimes: _computeTomorrowPrayerTimes(),
+        dailyPrayerTimes: _computeHorizonPrayerTimes(),
         jamaatTimes: _jamaatTimes,
         jamaatLocation: _jamaatLocation,
         currentPlaceName: _currentPlaceName,
@@ -695,6 +697,7 @@ class HomeController extends ChangeNotifier {
       unawaited(
         _scheduleNotificationsIfNeeded(tomorrowJamaatTimes: tomorrowJamaat),
       );
+      unawaited(_prefetchHorizonJamaat());
     } catch (_) {
       if (_isDisposed) return;
       _isLoadingJamaat = false;
@@ -1105,12 +1108,39 @@ class HomeController extends ChangeNotifier {
       selectedDate: _selectedDate,
       prayerTimes: _times,
       tomorrowPrayerTimes: _computeTomorrowPrayerTimes(),
+      dailyPrayerTimes: _computeHorizonPrayerTimes(),
       jamaatTimes: _jamaatTimes,
       tomorrowJamaatTimes: tomorrowJamaatTimes,
       jamaatLocation: _jamaatLocation,
       currentPlaceName: _currentPlaceName,
       locationConfig: _locationConfig,
     );
+  }
+
+  /// Prayer times for the whole reminder horizon, indexed by day offset from
+  /// [_selectedDate]. Pure `adhan_dart` math, so computing a week costs
+  /// microseconds — and it lets reminders keep firing for days when OEM battery
+  /// management blocks the background re-arm entirely.
+  List<Map<String, DateTime?>>? _computeHorizonPrayerTimes() {
+    if (_params == null || _locationConfig == null) return null;
+    final coords =
+        _coords ??
+        Coordinates(_locationConfig!.latitude, _locationConfig!.longitude);
+    try {
+      return [
+        for (var day = 0; day < NotificationIds.horizonDays; day++)
+          PrayerTimeEngine.instance.createPrayerTimesMap(
+            PrayerTimes(
+              coordinates: coords,
+              date: _selectedDate.add(Duration(days: day)),
+              calculationParameters: _params!,
+              precision: true,
+            ),
+          ),
+      ];
+    } catch (_) {
+      return null;
+    }
   }
 
   Map<String, DateTime?>? _computeTomorrowPrayerTimes() {
@@ -1130,6 +1160,76 @@ class HomeController extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Fills [JamaatScheduleCache] for the rest of the reminder horizon (days 2
+  /// onward; today and tomorrow are already written by the fetch/local paths).
+  ///
+  /// Without this the jamaat cache only ever held two days, so jamaat reminders
+  /// and the vibration windows derived from them still died after ~48h even
+  /// though prayer-end reminders reached a full week — measured on-device as
+  /// vibration alarms stopping at +1.5 days while notifications reached +6.4.
+  ///
+  /// Best-effort and unawaited by callers: a day that cannot be resolved is
+  /// simply left out of the cache rather than failing the whole prefetch.
+  Future<void> _prefetchHorizonJamaat() async {
+    final scope = _jamaatLocation.scopeKey;
+    if (scope == null) return;
+
+    final horizonPrayerTimes = _computeHorizonPrayerTimes();
+
+    for (var day = 2; day < NotificationIds.horizonDays; day++) {
+      if (_isDisposed) return;
+      final date = _selectedDate.add(Duration(days: day));
+
+      Map<String, dynamic>? times;
+      try {
+        switch (_jamaatLocation.source) {
+          case JamaatSource.serverMosque:
+            final city = _jamaatLocation.city;
+            if (city == null || city.isEmpty) return;
+            final fetched = await _jamaatService.getJamaatTimes(
+              city: city,
+              date: date,
+            );
+            times = fetched == null ? null : Map<String, dynamic>.from(fetched);
+          case JamaatSource.local:
+            final local = await _localJamaatService.getEffectiveTimesForDate(
+              date,
+            );
+            times = local?.toJamaatMap();
+          case JamaatSource.none:
+            return;
+        }
+      } catch (_) {
+        continue;
+      }
+      if (_isDisposed) return;
+      if (times == null) continue;
+
+      final maghribJamaat = PrayerAuxCalculator.instance
+          .calculateMaghribJamaatTime(
+            maghribPrayerTime:
+                (horizonPrayerTimes != null && day < horizonPrayerTimes.length)
+                ? horizonPrayerTimes[day]['Maghrib']
+                : null,
+            selectedCity: _jamaatLocation.city,
+          );
+      if (maghribJamaat != '-') {
+        times['maghrib'] = maghribJamaat;
+      }
+
+      await _jamaatScheduleCacheWriter.writeForDate(
+        scope: scope,
+        date: date,
+        jamaatTimes: times,
+      );
+    }
+
+    if (_isDisposed) return;
+    // Re-arm now that later days exist in the cache.
+    _notificationScheduler.invalidate();
+    await _scheduleNotificationsIfNeeded();
   }
 
   Future<void> _fetchAndCacheTomorrowJamaat(String city) async {
@@ -1158,6 +1258,7 @@ class HomeController extends ChangeNotifier {
       if (_isDisposed || !wroteCache) return;
       _notificationScheduler.invalidate();
       unawaited(_scheduleNotificationsIfNeeded(tomorrowJamaatTimes: complete));
+      unawaited(_prefetchHorizonJamaat());
     } catch (_) {
       // Best-effort prefetch.
     }

@@ -209,14 +209,12 @@ class NotificationService {
     }
   }
 
-  /// Cancel every jamaat reminder slot (today + tomorrow). Used when the user
-  /// disables jamaat notifications entirely.
+  /// Cancel every jamaat reminder slot across the horizon. Used when the user
+  /// disables jamaat notifications entirely. Targeted cancels by id — never
+  /// `cancelAll`, which previously wiped armed reminders in a race.
   Future<void> cancelAllJamaatReminders() async {
     try {
-      for (final id in NotificationIds.jamaatReminders.values) {
-        await _scheduleGateway.cancel(id);
-      }
-      for (final id in NotificationIds.jamaatRemindersTomorrow.values) {
+      for (final id in NotificationIds.allJamaatIds) {
         await _scheduleGateway.cancel(id);
       }
     } catch (e) {
@@ -251,23 +249,24 @@ class NotificationService {
   Future<void> schedulePrayerNotifications({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) {
     return _prayerEndReminderScheduler.schedule(
       todayPrayerTimes: todayPrayerTimes,
       tomorrowPrayerTimes: tomorrowPrayerTimes,
+      dailyPrayerTimes: dailyPrayerTimes,
     );
   }
 
-  /// Cancels the today + tomorrow prayer-end alarms for [prayerKey].
+  /// Cancels every armed prayer-end alarm for [prayerKey] across the horizon.
   /// Required when a user disables a prayer reminder — `scheduleAllNotifications`
   /// only replaces enabled IDs and would leave the previously-armed alarm
   /// intact until fire time. Targeted cancel by ID; no `cancelAll`.
   Future<void> cancelPrayerEndReminder(String prayerKey) async {
     try {
-      final todayId = NotificationIds.prayerEndReminders[prayerKey];
-      final tomorrowId = NotificationIds.prayerEndRemindersTomorrow[prayerKey];
-      if (todayId != null) await _scheduleGateway.cancel(todayId);
-      if (tomorrowId != null) await _scheduleGateway.cancel(tomorrowId);
+      for (final id in NotificationIds.prayerEndIdsFor(prayerKey)) {
+        await _scheduleGateway.cancel(id);
+      }
       developer.log(
         'JT_NOTIFY prayer_end cancel prayer=$prayerKey',
         name: 'NotificationService',
@@ -298,10 +297,12 @@ class NotificationService {
   Future<void> scheduleTahajjudEndFajrStartNotification({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) {
     return _tahajjudEndFajrStartNotificationScheduler.schedule(
       todayPrayerTimes: todayPrayerTimes,
       tomorrowPrayerTimes: tomorrowPrayerTimes,
+      dailyPrayerTimes: dailyPrayerTimes,
     );
   }
 
@@ -328,6 +329,7 @@ class NotificationService {
     Map<String, DateTime?>? tomorrowPrayerTimes,
     Map<String, dynamic>? todayJamaatTimes,
     Map<String, dynamic>? tomorrowJamaatTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) async {
     try {
       await initialize(null);
@@ -342,7 +344,8 @@ class NotificationService {
       await refreshExactAlarmsAvailable();
       developer.log(
         'JT_NOTIFY scheduleAll called exact=$exactAlarmsAvailable '
-        'tomorrow=${tomorrowPrayerTimes != null}',
+        'tomorrow=${tomorrowPrayerTimes != null} '
+        'days=${dailyPrayerTimes?.length ?? (tomorrowPrayerTimes != null ? 2 : 1)}',
         name: 'NotificationService',
       );
       await recreateNotificationChannel();
@@ -351,6 +354,7 @@ class NotificationService {
         () => schedulePrayerNotifications(
           todayPrayerTimes: todayPrayerTimes,
           tomorrowPrayerTimes: tomorrowPrayerTimes,
+          dailyPrayerTimes: dailyPrayerTimes,
         ),
       );
       // Treat empty maps as null so the scheduler falls back to the persistent
@@ -375,6 +379,7 @@ class NotificationService {
         () => scheduleTahajjudEndFajrStartNotification(
           todayPrayerTimes: todayPrayerTimes,
           tomorrowPrayerTimes: tomorrowPrayerTimes,
+          dailyPrayerTimes: dailyPrayerTimes,
         ),
       );
       return true;

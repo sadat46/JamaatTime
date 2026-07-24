@@ -23,16 +23,12 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
-import java.util.concurrent.TimeUnit
 
 class PrayerWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val TAG = "PrayerWidgetProvider"
-        private const val MAINTENANCE_INTERVAL_HOURS = 6L
 
         const val ACTION_BOUNDARY_TICK = "com.sadat.jamaattime.action.BOUNDARY_TICK"
 
@@ -40,9 +36,9 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         // to 460100 so it cannot collide with notification IDs (1101-1105,
         // 2101-2105, 3101) and stays distinct from legacy widget slots.
         private const val REQ_BOUNDARY = 460100
-        // Legacy slots kept only for cancellation on upgrade.
+        // Legacy slots kept only for cancellation on upgrade. Request code 3 is
+        // not listed: it is still live as BackgroundWork's Dart-refresh sender.
         private const val LEGACY_REQ_ALARM = 2
-        private const val LEGACY_REQ_SELF_HEAL = 3
         private const val LEGACY_REQ_BOUNDARY_PRE_460100 = 10
         private const val LEGACY_REQ_JAMAAT_BOUNDARY = 11
         private const val LEGACY_REQ_JAMAAT_OVER = 12
@@ -214,6 +210,10 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 logd("system broadcast: $action")
                 cancelLegacyAlarms(context)
+                // A reboot clears every AlarmManager entry, and an app update
+                // can land on a device whose widget was placed long ago, so
+                // onEnabled will never fire again. Re-establish both here.
+                BackgroundWork.ensureScheduled(context)
                 triggerDartRefresh(context)
                 updateAllWidgets(context)
             }
@@ -235,27 +235,17 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         logd("widget enabled")
-        try {
-            val req = PeriodicWorkRequest.Builder(
-                WidgetMaintenanceWorker::class.java,
-                MAINTENANCE_INTERVAL_HOURS,
-                TimeUnit.HOURS,
-            ).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "widget_maintenance",
-                ExistingPeriodicWorkPolicy.KEEP,
-                req,
-            )
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to enqueue maintenance worker", t)
-        }
+        BackgroundWork.ensureScheduled(context)
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         cancelBoundaryAlarm(context)
         cancelLegacyAlarms(context)
-        WorkManager.getInstance(context).cancelUniqueWork("widget_maintenance")
+        // Only the widget repaint work stops with the last widget; the daily
+        // re-arm keeps running because notifications outlive the widget.
+        WorkManager.getInstance(context)
+            .cancelUniqueWork(BackgroundWork.WIDGET_MAINTENANCE_WORK)
         logd("widget disabled")
     }
 
@@ -338,7 +328,38 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             fajrDayAfterTomorrow = readEpoch(prefs, "epoch_fajr_day_after_tomorrow"),
             islamicDate = prefs.getString("islamic_date", "-") ?: "-",
             islamicDateTomorrow = prefs.getString("islamic_date_tomorrow", "-") ?: "-",
+            horizon = readHorizon(prefs),
         )
+    }
+
+    /// Reads the rolling multi-day ring. Keys are written by
+    /// `WidgetService._horizonRingEntries` — keep the two in sync.
+    private fun readHorizon(prefs: SharedPreferences): List<HorizonDay> {
+        val count = readEpoch(prefs, "horizon_day_count").toInt()
+        if (count <= 0) return emptyList()
+        return (0 until count).mapNotNull { day ->
+            val midnight = readEpoch(prefs, "day_${day}_midnight")
+            if (midnight <= 0L) return@mapNotNull null
+            HorizonDay(
+                midnight = midnight,
+                periods = mapOf(
+                    "Fajr" to readEpoch(prefs, "day_${day}_epoch_fajr"),
+                    "Sunrise" to readEpoch(prefs, "day_${day}_epoch_sunrise"),
+                    "Dhuhr" to readEpoch(prefs, "day_${day}_epoch_dhuhr"),
+                    "Asr" to readEpoch(prefs, "day_${day}_epoch_asr"),
+                    "Maghrib" to readEpoch(prefs, "day_${day}_epoch_maghrib"),
+                    "Isha" to readEpoch(prefs, "day_${day}_epoch_isha"),
+                ),
+                jamaat = mapOf(
+                    "Fajr" to readEpoch(prefs, "day_${day}_jamaat_fajr"),
+                    "Dhuhr" to readEpoch(prefs, "day_${day}_jamaat_dhuhr"),
+                    "Asr" to readEpoch(prefs, "day_${day}_jamaat_asr"),
+                    "Maghrib" to readEpoch(prefs, "day_${day}_jamaat_maghrib"),
+                    "Isha" to readEpoch(prefs, "day_${day}_jamaat_isha"),
+                ),
+                islamicDate = prefs.getString("day_${day}_islamic_date", "-") ?: "-",
+            )
+        }
     }
 
     private fun readEpoch(prefs: SharedPreferences, key: String): Long {
@@ -413,23 +434,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         )
     }
 
-    private fun triggerDartRefresh(ctx: Context) {
-        val intent = Intent(HOME_WIDGET_BACKGROUND_ACTION)
-            .setComponent(ComponentName(ctx, HOME_WIDGET_BACKGROUND_RECEIVER))
-            .setData(Uri.parse(BOUNDARY_URI))
-        val pi = PendingIntent.getBroadcast(
-            ctx,
-            LEGACY_REQ_SELF_HEAL,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        try {
-            pi.send()
-            logd("triggered Dart refresh")
-        } catch (e: PendingIntent.CanceledException) {
-            Log.w(TAG, "Dart refresh PI cancelled", e)
-        }
-    }
+    private fun triggerDartRefresh(ctx: Context) = BackgroundWork.triggerDartRefresh(ctx)
 
     /**
      * Renders the ambient glow band into [R.id.glow_band]. The band aligns

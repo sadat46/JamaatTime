@@ -27,9 +27,13 @@ class PrayerEndReminderScheduler {
 
   static const Duration reminderOffset = Duration(minutes: 20);
 
+  /// Arms prayer-end reminders across the whole horizon. [dailyPrayerTimes] is
+  /// indexed by day offset from today; when omitted it degrades to the
+  /// today/tomorrow pair so older call sites keep working.
   Future<void> schedule({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) async {
     try {
       final locale = await _localeResolver();
@@ -37,17 +41,17 @@ class PrayerEndReminderScheduler {
       final location = _locationResolver();
       final now = tz.TZDateTime.now(location);
 
+      final days = resolveDailyPrayerTimes(
+        todayPrayerTimes: todayPrayerTimes,
+        tomorrowPrayerTimes: tomorrowPrayerTimes,
+        dailyPrayerTimes: dailyPrayerTimes,
+      );
+
       final rawCandidates = <NotificationReminderCandidate>[
-        ...buildCandidatesWithIds(
-          todayPrayerTimes,
-          idMap: NotificationIds.prayerEndReminders,
-          location: location,
-          now: now,
-        ),
-        if (tomorrowPrayerTimes != null)
+        for (var day = 0; day < days.length; day++)
           ...buildCandidatesWithIds(
-            tomorrowPrayerTimes,
-            idMap: NotificationIds.prayerEndRemindersTomorrow,
+            days[day],
+            idMap: NotificationIds.prayerEndMapFor(day),
             location: location,
             now: now,
           ),

@@ -47,6 +47,8 @@ class SettingsService {
   static const String _keyAutoVibrationMinutesAfter =
       'auto_vibration_minutes_after';
   static const String _keySetupComplete = 'setup_complete';
+  static const String _keyBatteryOptimizationPromptShown =
+      'battery_optimization_prompt_shown';
   static const int defaultAutoVibrationMinutesBefore = 5;
   static const int defaultAutoVibrationMinutesAfter = 15;
   static const int maxAutoVibrationMinutesBefore = 20;
@@ -220,6 +222,18 @@ class SettingsService {
     final prefs = await _prefs;
     await prefs.setInt(_keyBangladeshHijriOffsetDays, days);
     _controller.add(null);
+  }
+
+  /// Whether the one-time "allow background activity" explainer has been shown.
+  /// Asked once only — the same status is always reachable from Settings.
+  Future<bool> getBatteryOptimizationPromptShown() async {
+    final prefs = await _prefs;
+    return prefs.getBool(_keyBatteryOptimizationPromptShown) ?? false;
+  }
+
+  Future<void> setBatteryOptimizationPromptShown(bool shown) async {
+    final prefs = await _prefs;
+    await prefs.setBool(_keyBatteryOptimizationPromptShown, shown);
   }
 
   Future<bool> getAutoVibrationEnabled() async {
