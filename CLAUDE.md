@@ -16,7 +16,7 @@ lib/
 ├── core/                           cross-cutting: AppText, locale, theme, feature flags, timezone, firebase bootstrap
 ├── data/                           seed data assets
 ├── features/                       sliced features
-│   ├── family_safety/              focus guard, domain blocklists, activity summary
+│   ├── family_safety/              safety guide pages (Private DNS, SafeSearch, privacy)
 │   └── notice_board/               FCM-driven announcements
 ├── l10n/                           generated localizations (EN/BN)
 ├── models/                         shared DTOs (LocationConfig, …)

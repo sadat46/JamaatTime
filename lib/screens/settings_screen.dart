@@ -1563,8 +1563,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                   color: const Color(0xFF00897B),
                   title: strings.familySafetyTitle,
                   subtitle: _tr(
-                    'ওয়েবসাইট সুরক্ষা, ডিজিটাল ওয়েলবিয়িং',
-                    'Website protection, digital wellbeing',
+                    'নিরাপদ ডিএনএস ও সেফসার্চ গাইড',
+                    'Safe DNS & SafeSearch guides',
                   ),
                   onTap: () {
                     Navigator.of(context).push(

@@ -1,5 +1,25 @@
 # Play Protect Fix Report
 
+## Status: partially superseded (2026-07-24)
+
+The product-flavor split described below was a **quarantine**, not a removal. On
+2026-07-24 the quarantined features were deleted outright:
+
+- Focus Guard (the YouTube Shorts blocker, `FocusGuardAccessibilityService`)
+- Advanced Website Protection (`FamilySafetyVpnService`)
+- Parent Control (PIN)
+- Activity Summary
+
+With them went the `prayerOnly` / `familySafetyFull` flavors, the `appMode`
+dimension, the `kFamilySafetyFull` Dart flag, the blocklist assets, and the
+`familySafetyFull` source set. There is now a single unflavoured build, so the
+sensitive capabilities cannot re-enter any APK.
+
+**Still current below:** the Root Cause analysis, the Verification Commands
+(minus the flavor-specific paths), the Release Checklist, and the Future Rules.
+**No longer current:** the flavor-based Fix Implemented section and its build
+commands — both are kept as history.
+
 ## Summary
 
 Jamaat Time release APKs were being warned or blocked by Google Play Protect during fresh install/update because the public APK shipped sensitive Family Safety capabilities even when those features were optional and off by default.
@@ -85,25 +105,21 @@ Note: later local development may move `pubspec.yaml` beyond this version. The i
 
 ## Build Commands
 
-Production release APK:
+Current (single unflavoured build, since 2026-07-24):
 
 ```bash
-flutter build apk --release --flavor prayerOnly --dart-define=FAMILY_SAFETY_FULL=false --build-name=2.0.34 --build-number=11
+flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-Production split-per-ABI APKs:
+Do not distribute debug APKs.
+
+Historical (pre-2026-07-24, while the flavor split existed):
 
 ```bash
-flutter build apk --release --split-per-abi --flavor prayerOnly --dart-define=FAMILY_SAFETY_FULL=false --build-name=2.0.34 --build-number=11
-```
-
-Internal diagnostic APK:
-
-```bash
+flutter build apk --release --flavor prayerOnly --dart-define=FAMILY_SAFETY_FULL=false
 flutter build apk --debug --flavor familySafetyFull --dart-define=FAMILY_SAFETY_FULL=true
 ```
-
-Do not distribute `familySafetyFull` APKs publicly. Do not distribute debug APKs.
 
 ## Verification Commands
 
@@ -112,8 +128,8 @@ Set paths in PowerShell:
 ```powershell
 $Aapt = "C:\Users\SADAT\AppData\Local\Android\sdk\build-tools\36.0.0\aapt.exe"
 $Signer = "C:\Users\SADAT\AppData\Local\Android\sdk\build-tools\36.0.0\apksigner.bat"
-$Apk = "build\app\outputs\apk\prayerOnly\release\app-prayerOnly-release.apk"
-$Manifest = "build\app\intermediates\merged_manifest\prayerOnlyRelease\processPrayerOnlyReleaseMainManifest\AndroidManifest.xml"
+$Apk = "build\app\outputs\flutter-apk\app-release.apk"
+$Manifest = "build\app\intermediates\merged_manifest\release\processReleaseMainManifest\AndroidManifest.xml"
 ```
 
 Confirm production package/version and no debug marker:
@@ -159,7 +175,7 @@ Expected production signer SHA-256:
 Optional source-set sanity check:
 
 ```powershell
-rg -n -e BIND_ACCESSIBILITY_SERVICE -e BIND_VPN_SERVICE -e FOREGROUND_SERVICE_SYSTEM_EXEMPTED -e systemExempted -e FocusGuardAccessibilityService -e FamilySafetyVpnService -e VpnService -e AccessibilityService android/app/src/main android/app/src/prayerOnly
+rg -n -e BIND_ACCESSIBILITY_SERVICE -e BIND_VPN_SERVICE -e FOREGROUND_SERVICE_SYSTEM_EXEMPTED -e systemExempted -e FocusGuardAccessibilityService -e FamilySafetyVpnService -e VpnService -e AccessibilityService android/app/src
 ```
 
 Expected: no output.
@@ -168,29 +184,27 @@ Expected: no output.
 
 Before sharing a production APK:
 
-- Build only `prayerOnly` for public distribution.
 - Keep production package name as `com.sadat.jamaattime`.
 - Ensure `versionCode` is higher than the previous public release.
 - Verify the APK is not debuggable.
 - Verify the APK is signed with the production key.
-- Verify the merged `prayerOnlyRelease` manifest has no Accessibility/VPN service declarations.
+- Verify the merged release manifest has no Accessibility/VPN service declarations.
 - Verify `FOREGROUND_SERVICE_SYSTEM_EXEMPTED` is absent from the public APK.
 - Install the APK fresh and as an update over the previous production-signed `com.sadat.jamaattime` build.
 - Confirm Play Protect allows installation.
 
 ## Future Rules
 
-- Never declare Accessibility, VPN, overlay, device-admin, package-query-all, install-packages, or system-exempted foreground-service capabilities in `src/main` unless they are intended for every public APK.
-- Any sensitive Family Safety feature must live only in `src/familySafetyFull`.
-- Public UI must not link to setup screens for services that are not declared in the public APK.
+- Never declare Accessibility, VPN, overlay, device-admin, package-query-all, install-packages, or system-exempted foreground-service capabilities anywhere in `android/app/src`.
+- Public UI must not link to setup screens for services that are not declared in the APK.
 - Do not use release debug-signing fallback.
 - Do not publish or sideload debug builds for users.
 - Do not change the production package name.
-- Keep `familySafetyFull` side-by-side with a separate package name only for diagnostics.
 - Treat merged manifest inspection as mandatory before every release.
+- Reintroducing an Accessibility- or VPN-backed feature means reopening the Play Protect risk that caused this report. Do not do it inside the public package.
 
 ## Remaining Risk
 
-`familySafetyFull` still contains the sensitive Focus Guard/VPN behavior by design, so it may still trigger Play Protect if sideloaded. That is acceptable only for internal diagnosis and must not be treated as a production APK.
+The sensitive Focus Guard/VPN code no longer exists in the tree, so no build of this project can carry those capabilities.
 
-Users who previously installed an old debug-signed APK or a different package name may still need to uninstall/reinstall because Android update trust depends on package name and signing key continuity.
+Users who previously installed an old debug-signed APK or a different package name (including the retired `com.sadat.jamaattime.safety` diagnostic build) may still need to uninstall/reinstall, because Android update trust depends on package name and signing key continuity.
