@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../../core/app_theme_tokens.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/location_service.dart';
+import '../../../services/screen_awake_service.dart';
 import '../../../services/settings_service.dart';
 import '../../../utils/locale_digits.dart';
 import '../platform/qibla_compass_channel.dart';
@@ -53,6 +54,8 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
   /// sensor sample while the user holds the phone steady.
   bool _wasAligned = false;
 
+  bool _wakeLockHeld = false;
+
   /// Null until the platform answers; the dial stays in its static form
   /// meanwhile so the layout does not jump.
   bool? _compassSupported;
@@ -72,6 +75,9 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isActive != widget.isActive) {
       _syncSubscription();
+      if (widget.isActive) {
+        unawaited(_refreshLocationIfMoved());
+      }
     }
   }
 
@@ -80,11 +86,17 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     super.didChangeAppLifecycleState(state);
     // A backgrounded app has no reason to keep the magnetometer awake.
     _syncSubscription();
+    if (state == AppLifecycleState.resumed && widget.isActive) {
+      unawaited(_refreshLocationIfMoved());
+    }
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
+    if (_wakeLockHeld) {
+      unawaited(ScreenAwakeService.setEnabled(false));
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -93,8 +105,7 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     if (!widget.isActive) return false;
     if (_locationState != _LocationState.ready) return false;
     if (_compassSupported != true) return false;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    return _isResumed;
   }
 
   void _syncSubscription() {
@@ -103,6 +114,25 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     } else {
       _stopListening();
     }
+    _syncWakeLock();
+  }
+
+  /// Finding the qibla means holding the phone up and turning slowly, which is
+  /// exactly the interaction the display timeout interrupts.
+  ///
+  /// Note this is a process-wide window flag also driven by the Sahri/Iftar
+  /// widget; last writer wins. Releasing it here can clear a lock that widget
+  /// set, which it re-asserts on the next app resume.
+  void _syncWakeLock() {
+    final wanted = widget.isActive && _isResumed;
+    if (wanted == _wakeLockHeld) return;
+    _wakeLockHeld = wanted;
+    unawaited(ScreenAwakeService.setEnabled(wanted));
+  }
+
+  bool get _isResumed {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
   }
 
   void _startListening() {
@@ -136,6 +166,33 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
       unawaited(HapticFeedback.mediumImpact());
     }
     _wasAligned = aligned;
+  }
+
+  /// Picks up a location the user changed elsewhere — the Home header's GPS
+  /// refresh is the only thing that rewrites `PrayerLocation`, and the tab stays
+  /// alive in the Offstage stack, so without this the bearing stayed frozen at
+  /// whatever it was when the tab was first opened until the app was killed.
+  ///
+  /// Deliberately reads the saved location rather than taking its own GPS fix,
+  /// so the Qibla never disagrees with the prayer times shown elsewhere. Also
+  /// deliberately avoids the loading state: re-entering the tab must not flash
+  /// a spinner over a bearing that is almost always unchanged.
+  Future<void> _refreshLocationIfMoved() async {
+    if (_locationState != _LocationState.ready) return;
+    final saved = await _settings.getPrayerLocation();
+    if (!mounted || saved == null) return;
+    if (saved.latitude == _latitude && saved.longitude == _longitude) return;
+
+    // Coordinates feed the native declination correction at subscription time,
+    // so the stream has to be torn down and reopened, not just re-read.
+    _stopListening();
+    setState(() {
+      _latitude = saved.latitude;
+      _longitude = saved.longitude;
+      _placeName = shortPlaceName(saved.locationName);
+      _qiblaBearing = Qibla.qibla(Coordinates(saved.latitude, saved.longitude));
+    });
+    _syncSubscription();
   }
 
   Future<void> _resolveLocation() async {
@@ -303,16 +360,18 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Reference detail, not the thing being acted on: the turn
+                // instruction below the dial carries the visual weight instead.
                 Text(
                   bearingText,
                   style: const TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryGreen,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
                   ),
                 ),
                 if (_placeName != null) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   Text(
                     _placeName!,
                     textAlign: TextAlign.center,
@@ -322,21 +381,26 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
-                const SizedBox(height: 18),
-                QiblaDial(
-                  qiblaBearing: bearing,
-                  heading: heading,
-                  size: dialSize,
-                  labels: DialLabels(
-                    north: strings.qibla_northLabel,
-                    east: strings.qibla_eastLabel,
-                    south: strings.qibla_southLabel,
-                    west: strings.qibla_westLabel,
-                    degreeText: (degrees) =>
-                        LocaleDigits.localize(degrees.toString(), locale),
+                const SizedBox(height: 16),
+                Semantics(
+                  label: _dialSemanticLabel(strings, locale, bearing, heading),
+                  liveRegion: true,
+                  excludeSemantics: true,
+                  child: QiblaDial(
+                    qiblaBearing: bearing,
+                    heading: heading,
+                    size: dialSize,
+                    labels: DialLabels(
+                      north: strings.qibla_northLabel,
+                      east: strings.qibla_eastLabel,
+                      south: strings.qibla_southLabel,
+                      west: strings.qibla_westLabel,
+                      degreeText: (degrees) =>
+                          LocaleDigits.localize(degrees.toString(), locale),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
                 if (_compassSupported == true)
                   _TurnInstruction(
                     aligned: aligned,
@@ -370,6 +434,23 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
         );
       },
     );
+  }
+
+  /// Spoken description of the dial, which is otherwise an opaque CustomPaint.
+  /// Announces the live turn instruction so a screen-reader user gets the same
+  /// guidance sighted users read off the needle.
+  String _dialSemanticLabel(
+    AppLocalizations strings,
+    Locale locale,
+    double bearing,
+    double? heading,
+  ) {
+    final bearingText = LocaleDigits.localize(
+      strings.qibla_bearingFromNorth(bearing.round().toString()),
+      locale,
+    );
+    final instruction = _turnInstruction(strings, locale, bearing, heading);
+    return instruction.isEmpty ? bearingText : '$bearingText. $instruction';
   }
 
   String _turnInstruction(
@@ -407,7 +488,7 @@ class _TurnInstruction extends StatelessWidget {
     if (text.isEmpty) return const SizedBox.shrink();
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
       decoration: BoxDecoration(
         color: aligned ? AppColors.activeFill : AppColors.sectionTint,
         borderRadius: BorderRadius.circular(AppRadius.chip),
@@ -421,18 +502,18 @@ class _TurnInstruction extends StatelessWidget {
           if (aligned) ...[
             const Icon(
               Icons.check_circle,
-              size: 20,
+              size: 24,
               color: AppColors.activeAccent,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
           ],
           Flexible(
             child: Text(
               text,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 15,
-                fontWeight: aligned ? FontWeight.w700 : FontWeight.w500,
+                fontSize: 19,
+                fontWeight: aligned ? FontWeight.w700 : FontWeight.w600,
                 color: aligned
                     ? AppColors.activeAccent
                     : AppColors.textSecondary,

@@ -25,7 +25,7 @@ class DialLabels {
   final String Function(int degrees) degreeText;
 }
 
-/// Rotating compass rose with a Kaaba marker on the rim.
+/// Rotating compass rose with a Kaaba marker.
 ///
 /// Everything is painted from [heading] rather than by rotating the widget, so
 /// the ticks and rim turn with the device while the letters and numbers stay
@@ -76,6 +76,10 @@ class _RosePainter extends CustomPainter {
   final DialLabels labels;
   final bool aligned;
 
+  /// Radius of the Kaaba badge. Sized to stay identifiable at arm's length
+  /// rather than only when the phone is held close.
+  static const double _badgeRadius = 27;
+
   /// Screen angle for a compass bearing, in painter coordinates where -90 is up.
   double _screenAngle(double bearing) =>
       degreesToRadians(bearing - (heading ?? 0) - 90);
@@ -88,31 +92,26 @@ class _RosePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - 26;
+    // Leaves room outside the rim for the device pointer.
+    final radius = size.width / 2 - 22;
 
     _paintFace(canvas, center, radius);
     _paintTicks(canvas, center, radius);
     _paintDegreeNumbers(canvas, center, radius);
     _paintCardinals(canvas, center, radius);
-    _paintNorthNeedle(canvas, center, radius);
     _paintQiblaArrow(canvas, center, radius);
-    _paintKaabaMarker(canvas, center, radius);
     _paintDevicePointer(canvas, center, radius);
+    // Painted last so the marker the user aims at is never overdrawn.
+    _paintKaabaMarker(canvas, center, radius);
   }
 
   void _paintFace(Canvas canvas, Offset center, double radius) {
-    canvas.drawCircle(center, radius, Paint()..color = AppColors.cardBackground);
-
-    if (aligned) {
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = AppColors.activeFill
-          ..style = PaintingStyle.fill,
-      );
-    }
-
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = aligned ? AppColors.activeFill : AppColors.cardBackground,
+    );
     canvas.drawCircle(
       center,
       radius,
@@ -120,14 +119,6 @@ class _RosePainter extends CustomPainter {
         ..color = aligned ? AppColors.activeAccent : AppColors.borderLight
         ..style = PaintingStyle.stroke
         ..strokeWidth = aligned ? 3 : 1.5,
-    );
-    canvas.drawCircle(
-      center,
-      radius * 0.72,
-      Paint()
-        ..color = AppColors.borderLight.withValues(alpha: 0.6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
     );
   }
 
@@ -186,33 +177,9 @@ class _RosePainter extends CustomPainter {
     });
   }
 
-  /// Small two-tone north needle, so the rose still reads as a compass even
-  /// when the qibla arrow happens to sit near north.
-  void _paintNorthNeedle(Canvas canvas, Offset center, double radius) {
-    final length = radius * 0.36;
-    final northTip = _pointAt(center, 0, length);
-    final southTip = _pointAt(center, 180, length);
-    canvas.drawLine(
-      center,
-      northTip,
-      Paint()
-        ..color = AppColors.warningAccent
-        ..strokeWidth = 2.5
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawLine(
-      center,
-      southTip,
-      Paint()
-        ..color = AppColors.textMuted.withValues(alpha: 0.5)
-        ..strokeWidth = 2.5
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
   void _paintQiblaArrow(Canvas canvas, Offset center, double radius) {
     final color = aligned ? AppColors.activeAccent : AppColors.primaryGreen;
-    final tipDistance = radius - 46;
+    final tipDistance = radius - _badgeRadius * 2 - 4;
     final tip = _pointAt(center, qiblaBearing, tipDistance);
 
     canvas.drawLine(
@@ -225,66 +192,76 @@ class _RosePainter extends CustomPainter {
     );
 
     // Arrowhead built from the two base corners either side of the shaft.
-    final headHalfWidth = 11.0;
-    final baseDistance = tipDistance - 20;
+    const headHalfWidth = 12.0;
+    final baseDistance = tipDistance - 21;
     final perpendicular = degreesToRadians(qiblaBearing - (heading ?? 0));
     final side = Offset(math.cos(perpendicular), math.sin(perpendicular));
     final baseCenter = _pointAt(center, qiblaBearing, baseDistance);
-    final path = Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo(
-        baseCenter.dx + side.dx * headHalfWidth,
-        baseCenter.dy + side.dy * headHalfWidth,
-      )
-      ..lineTo(
-        baseCenter.dx - side.dx * headHalfWidth,
-        baseCenter.dy - side.dy * headHalfWidth,
-      )
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawPath(
+      Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(
+          baseCenter.dx + side.dx * headHalfWidth,
+          baseCenter.dy + side.dy * headHalfWidth,
+        )
+        ..lineTo(
+          baseCenter.dx - side.dx * headHalfWidth,
+          baseCenter.dy - side.dy * headHalfWidth,
+        )
+        ..close(),
+      Paint()..color = color,
+    );
 
     canvas.drawCircle(center, 7, Paint()..color = color);
-    canvas.drawCircle(
-      center,
-      3,
-      Paint()..color = AppColors.cardBackground,
-    );
+    canvas.drawCircle(center, 3, Paint()..color = AppColors.cardBackground);
   }
 
+  /// Kaaba badge, seated just inside the rim.
+  ///
+  /// The face stays light and the glyph keeps its real black-and-gold in both
+  /// states: when everything else turns green on alignment, a green badge sank
+  /// into the green rim exactly when it mattered most.
   void _paintKaabaMarker(Canvas canvas, Offset center, double radius) {
-    final position = _pointAt(center, qiblaBearing, radius);
+    final position = _pointAt(center, qiblaBearing, radius - _badgeRadius + 5);
+
     canvas.drawCircle(
       position,
-      15,
-      Paint()..color = aligned ? AppColors.activeAccent : AppColors.primaryGreen,
+      _badgeRadius,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
     );
     canvas.drawCircle(
       position,
-      15,
+      _badgeRadius,
+      Paint()..color = AppColors.cardBackground,
+    );
+    canvas.drawCircle(
+      position,
+      _badgeRadius,
       Paint()
-        ..color = AppColors.cardBackground
+        ..color = aligned ? AppColors.activeAccent : AppColors.primaryGreen
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
+        ..strokeWidth = 3,
     );
     paintKaaba(
       canvas: canvas,
       center: position,
-      size: 16,
-      body: const Color(0xFF1A1A1A),
+      size: _badgeRadius * 1.2,
+      body: const Color(0xFF15130F),
       band: const Color(0xFFD4AF37),
     );
   }
 
   /// Fixed marker at 12 o'clock showing where the phone itself points.
   void _paintDevicePointer(Canvas canvas, Offset center, double radius) {
-    final tip = Offset(center.dx, center.dy - radius - 4);
-    final path = Path()
-      ..moveTo(tip.dx, tip.dy + 12)
-      ..lineTo(tip.dx - 8, tip.dy - 2)
-      ..lineTo(tip.dx + 8, tip.dy - 2)
-      ..close();
+    final tipY = center.dy - radius - 3;
     canvas.drawPath(
-      path,
+      Path()
+        ..moveTo(center.dx, tipY + 13)
+        ..lineTo(center.dx - 8, tipY - 1)
+        ..lineTo(center.dx + 8, tipY - 1)
+        ..close(),
       Paint()..color = aligned ? AppColors.activeAccent : AppColors.textMuted,
     );
   }

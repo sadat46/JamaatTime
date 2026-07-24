@@ -23,12 +23,7 @@ void paintKaaba({
   final frontTop = top + depth;
   final frontWidth = size - depth;
   final frontHeight = size - depth;
-  final frontRect = Rect.fromLTWH(
-    frontLeft,
-    frontTop,
-    frontWidth,
-    frontHeight,
-  );
+  final frontRect = Rect.fromLTWH(frontLeft, frontTop, frontWidth, frontHeight);
 
   final topFace = Path()
     ..moveTo(frontLeft, frontTop)
@@ -48,11 +43,13 @@ void paintKaaba({
   // a solid even when the whole glyph is a single flat colour.
   canvas.drawPath(
     topFace,
-    Paint()..color = Color.alphaBlend(Colors.white.withValues(alpha: 0.45), body),
+    Paint()
+      ..color = Color.alphaBlend(Colors.white.withValues(alpha: 0.45), body),
   );
   canvas.drawPath(
     sideFace,
-    Paint()..color = Color.alphaBlend(Colors.white.withValues(alpha: 0.22), body),
+    Paint()
+      ..color = Color.alphaBlend(Colors.white.withValues(alpha: 0.22), body),
   );
   canvas.drawRect(frontRect, Paint()..color = body);
 

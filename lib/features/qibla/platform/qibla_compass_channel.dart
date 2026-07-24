@@ -35,9 +35,11 @@ class CompassReading {
 }
 
 class QiblaCompassChannel {
-  QiblaCompassChannel({MethodChannel? methodChannel, EventChannel? eventChannel})
-    : _methodChannel = methodChannel ?? const MethodChannel(methodChannelName),
-      _eventChannel = eventChannel ?? const EventChannel(eventChannelName);
+  QiblaCompassChannel({
+    MethodChannel? methodChannel,
+    EventChannel? eventChannel,
+  }) : _methodChannel = methodChannel ?? const MethodChannel(methodChannelName),
+       _eventChannel = eventChannel ?? const EventChannel(eventChannelName);
 
   static const String methodChannelName = 'jamaat_time/qibla_compass';
   static const String eventChannelName = 'jamaat_time/qibla_compass/heading';
