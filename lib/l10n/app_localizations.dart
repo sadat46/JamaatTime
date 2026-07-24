@@ -140,23 +140,47 @@ abstract class AppLocalizations {
   /// **'{degrees}° from North'**
   String qibla_bearingFromNorth(String degrees);
 
-  /// Instruction shown under the live compass dial
+  /// Confirmation shown when the device points at the Kaaba
   ///
   /// In en, this message translates to:
-  /// **'Turn until the needle lines up with the Kaaba marker.'**
-  String get qibla_alignHint;
+  /// **'You are facing the Qibla'**
+  String get qibla_facingQibla;
 
-  /// Label for the Kaaba marker on the dial
+  /// Instruction to rotate clockwise toward the Qibla
   ///
   /// In en, this message translates to:
-  /// **'Kaaba'**
-  String get qibla_kaabaLabel;
+  /// **'Turn {degrees}° to your right'**
+  String qibla_turnRight(String degrees);
+
+  /// Instruction to rotate counter-clockwise toward the Qibla
+  ///
+  /// In en, this message translates to:
+  /// **'Turn {degrees}° to your left'**
+  String qibla_turnLeft(String degrees);
 
   /// Single-letter north marker on the compass dial
   ///
   /// In en, this message translates to:
   /// **'N'**
   String get qibla_northLabel;
+
+  /// Single-letter east marker on the compass dial
+  ///
+  /// In en, this message translates to:
+  /// **'E'**
+  String get qibla_eastLabel;
+
+  /// Single-letter south marker on the compass dial
+  ///
+  /// In en, this message translates to:
+  /// **'S'**
+  String get qibla_southLabel;
+
+  /// Single-letter west marker on the compass dial
+  ///
+  /// In en, this message translates to:
+  /// **'W'**
+  String get qibla_westLabel;
 
   /// Heading shown when sensor accuracy is low
   ///

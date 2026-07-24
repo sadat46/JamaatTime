@@ -17,12 +17,26 @@
     "description": "Numeric Qibla bearing readout, e.g. 278° from North",
     "placeholders": {"degrees": {"type": "String"}}
   },
-  "qibla_alignHint": "Turn until the needle lines up with the Kaaba marker.",
-  "@qibla_alignHint": {"description": "Instruction shown under the live compass dial"},
-  "qibla_kaabaLabel": "Kaaba",
-  "@qibla_kaabaLabel": {"description": "Label for the Kaaba marker on the dial"},
+  "qibla_facingQibla": "You are facing the Qibla",
+  "@qibla_facingQibla": {"description": "Confirmation shown when the device points at the Kaaba"},
+  "qibla_turnRight": "Turn {degrees}° to your right",
+  "@qibla_turnRight": {
+    "description": "Instruction to rotate clockwise toward the Qibla",
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "qibla_turnLeft": "Turn {degrees}° to your left",
+  "@qibla_turnLeft": {
+    "description": "Instruction to rotate counter-clockwise toward the Qibla",
+    "placeholders": {"degrees": {"type": "String"}}
+  },
   "qibla_northLabel": "N",
   "@qibla_northLabel": {"description": "Single-letter north marker on the compass dial"},
+  "qibla_eastLabel": "E",
+  "@qibla_eastLabel": {"description": "Single-letter east marker on the compass dial"},
+  "qibla_southLabel": "S",
+  "@qibla_southLabel": {"description": "Single-letter south marker on the compass dial"},
+  "qibla_westLabel": "W",
+  "@qibla_westLabel": {"description": "Single-letter west marker on the compass dial"},
   "qibla_calibrateTitle": "Compass needs calibration",
   "@qibla_calibrateTitle": {"description": "Heading shown when sensor accuracy is low"},
   "qibla_calibrateBody": "Move your phone in a figure-8 motion a few times, away from metal and magnets.",

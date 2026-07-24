@@ -32,14 +32,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get qibla_alignHint =>
-      'Turn until the needle lines up with the Kaaba marker.';
+  String get qibla_facingQibla => 'You are facing the Qibla';
 
   @override
-  String get qibla_kaabaLabel => 'Kaaba';
+  String qibla_turnRight(String degrees) {
+    return 'Turn $degrees° to your right';
+  }
+
+  @override
+  String qibla_turnLeft(String degrees) {
+    return 'Turn $degrees° to your left';
+  }
 
   @override
   String get qibla_northLabel => 'N';
+
+  @override
+  String get qibla_eastLabel => 'E';
+
+  @override
+  String get qibla_southLabel => 'S';
+
+  @override
+  String get qibla_westLabel => 'W';
 
   @override
   String get qibla_calibrateTitle => 'Compass needs calibration';

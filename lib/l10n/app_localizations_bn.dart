@@ -32,14 +32,29 @@ class AppLocalizationsBn extends AppLocalizations {
   }
 
   @override
-  String get qibla_alignHint =>
-      'কাবা চিহ্নের সাথে কাঁটা মিলে না যাওয়া পর্যন্ত ঘুরুন।';
+  String get qibla_facingQibla => 'আপনি কিবলামুখী আছেন';
 
   @override
-  String get qibla_kaabaLabel => 'কাবা';
+  String qibla_turnRight(String degrees) {
+    return '$degrees° ডানে ঘুরুন';
+  }
+
+  @override
+  String qibla_turnLeft(String degrees) {
+    return '$degrees° বামে ঘুরুন';
+  }
 
   @override
   String get qibla_northLabel => 'উ';
+
+  @override
+  String get qibla_eastLabel => 'পূ';
+
+  @override
+  String get qibla_southLabel => 'দ';
+
+  @override
+  String get qibla_westLabel => 'প';
 
   @override
   String get qibla_calibrateTitle => 'কম্পাস ক্যালিব্রেট করা প্রয়োজন';

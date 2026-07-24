@@ -9,6 +9,7 @@ import 'screens/calendar_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'features/qibla/presentation/qibla_screen.dart';
+import 'features/qibla/presentation/widgets/kaaba_glyph.dart';
 import 'package:home_widget/home_widget.dart';
 import 'services/notifications/notification_service.dart';
 import 'services/notifications/fcm/fcm_service.dart';
@@ -188,6 +189,15 @@ class _MainScaffoldState extends State<MainScaffold> {
   }
 
   Widget _navIcon(int index, IconData icon) {
+    return _navIconSlot(
+      index,
+      (color) => Icon(icon, size: 24, color: color),
+    );
+  }
+
+  /// Icon slot for tabs whose glyph is drawn rather than taken from the Material
+  /// font, so it can still pick up the selected/unselected tint.
+  Widget _navIconSlot(int index, Widget Function(Color color) builder) {
     final isSelected = _selectedIndex == index;
     return Container(
       width: 46,
@@ -197,10 +207,8 @@ class _MainScaffoldState extends State<MainScaffold> {
         color: isSelected ? AppColors.primarySoft : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadius.chip),
       ),
-      child: Icon(
-        icon,
-        size: 24,
-        color: isSelected ? AppColors.primaryGreen : AppColors.navInactive,
+      child: builder(
+        isSelected ? AppColors.primaryGreen : AppColors.navInactive,
       ),
     );
   }
@@ -259,7 +267,10 @@ class _MainScaffoldState extends State<MainScaffold> {
               label: strings.nav_ebadat,
             ),
             BottomNavigationBarItem(
-              icon: _navIcon(2, Icons.explore),
+              icon: _navIconSlot(
+                2,
+                (color) => KaabaIcon(color: color, size: 22),
+              ),
               label: strings.nav_qibla,
             ),
             BottomNavigationBarItem(

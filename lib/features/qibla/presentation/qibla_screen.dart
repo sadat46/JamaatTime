@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/app_theme_tokens.dart';
 import '../../../l10n/app_localizations.dart';
@@ -9,6 +11,7 @@ import '../../../services/location_service.dart';
 import '../../../services/settings_service.dart';
 import '../../../utils/locale_digits.dart';
 import '../platform/qibla_compass_channel.dart';
+import '../qibla_math.dart';
 import 'widgets/qibla_dial.dart';
 
 enum _LocationState { loading, ready, unavailable }
@@ -45,6 +48,10 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
 
   double? _qiblaBearing;
   CompassReading? _reading;
+
+  /// Latched so the confirmation buzz fires once on arrival, not on every
+  /// sensor sample while the user holds the phone steady.
+  bool _wasAligned = false;
 
   /// Null until the platform answers; the dial stays in its static form
   /// meanwhile so the layout does not jump.
@@ -108,12 +115,27 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
         .listen((reading) {
           if (!mounted) return;
           setState(() => _reading = reading);
+          _reportAlignment(reading);
         });
   }
 
   void _stopListening() {
     _subscription?.cancel();
     _subscription = null;
+    _wasAligned = false;
+  }
+
+  void _reportAlignment(CompassReading reading) {
+    final bearing = _qiblaBearing;
+    if (bearing == null) return;
+    final aligned = isFacingQibla(
+      qiblaBearing: bearing,
+      heading: reading.heading,
+    );
+    if (aligned && !_wasAligned) {
+      unawaited(HapticFeedback.mediumImpact());
+    }
+    _wasAligned = aligned;
   }
 
   Future<void> _resolveLocation() async {
@@ -136,7 +158,10 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
         final position = await _location.getCurrentPosition();
         lat = position.latitude;
         lng = position.longitude;
-        name = await _location.getPlaceName(position.latitude, position.longitude);
+        name = await _location.getPlaceName(
+          position.latitude,
+          position.longitude,
+        );
       } catch (_) {
         lat = null;
         lng = null;
@@ -160,7 +185,7 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     setState(() {
       _latitude = lat;
       _longitude = lng;
-      _placeName = name;
+      _placeName = shortPlaceName(name);
       _qiblaBearing = Qibla.qibla(Coordinates(lat!, lng!));
       _compassSupported = supported;
       _locationState = _LocationState.ready;
@@ -224,7 +249,10 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
             Text(
               strings.qibla_locationMissingBody,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 20),
             Wrap(
@@ -259,62 +287,158 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
       locale,
     );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-      child: Column(
+    final aligned = isFacingQibla(qiblaBearing: bearing, heading: heading);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Fill the width the screen actually has instead of a fixed square,
+        // which left the old dial marooned in dead space.
+        final dialSize = math.min(constraints.maxWidth - 40, 340.0);
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          // Centres the dial in the viewport when it fits, and falls back to
+          // scrolling once the calibration or no-compass card is present.
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight - 40),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  bearingText,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryGreen,
+                  ),
+                ),
+                if (_placeName != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _placeName!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                QiblaDial(
+                  qiblaBearing: bearing,
+                  heading: heading,
+                  size: dialSize,
+                  labels: DialLabels(
+                    north: strings.qibla_northLabel,
+                    east: strings.qibla_eastLabel,
+                    south: strings.qibla_southLabel,
+                    west: strings.qibla_westLabel,
+                    degreeText: (degrees) =>
+                        LocaleDigits.localize(degrees.toString(), locale),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                if (_compassSupported == true)
+                  _TurnInstruction(
+                    aligned: aligned,
+                    text: _turnInstruction(strings, locale, bearing, heading),
+                  ),
+                if (needsCalibration) ...[
+                  const SizedBox(height: 16),
+                  _NoticeCard(
+                    icon: Icons.threesixty,
+                    title: strings.qibla_calibrateTitle,
+                    body: strings.qibla_calibrateBody,
+                    accent: AppColors.warningAccent,
+                    background: AppColors.warningSoft,
+                    border: AppColors.warningBorder,
+                  ),
+                ],
+                if (_compassSupported == false) ...[
+                  const SizedBox(height: 16),
+                  _NoticeCard(
+                    icon: Icons.explore_off,
+                    title: strings.qibla_noCompassTitle,
+                    body: strings.qibla_noCompassBody,
+                    accent: AppColors.textSecondary,
+                    background: AppColors.sectionTint,
+                    border: AppColors.borderLight,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _turnInstruction(
+    AppLocalizations strings,
+    Locale locale,
+    double bearing,
+    double? heading,
+  ) {
+    if (heading == null) return '';
+    if (isFacingQibla(qiblaBearing: bearing, heading: heading)) {
+      return strings.qibla_facingQibla;
+    }
+    final offset = qiblaNeedleAngle(qiblaBearing: bearing, heading: heading);
+    final degrees = LocaleDigits.localize(
+      offset.abs().round().toString(),
+      locale,
+    );
+    return offset > 0
+        ? strings.qibla_turnRight(degrees)
+        : strings.qibla_turnLeft(degrees);
+  }
+}
+
+/// Turn-by-turn line under the dial. Goes green and gains a check the moment
+/// the device is within tolerance, which is the only unambiguous confirmation
+/// a user gets that they are actually facing the Kaaba.
+class _TurnInstruction extends StatelessWidget {
+  const _TurnInstruction({required this.aligned, required this.text});
+
+  final bool aligned;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: aligned ? AppColors.activeFill : AppColors.sectionTint,
+        borderRadius: BorderRadius.circular(AppRadius.chip),
+        border: Border.all(
+          color: aligned ? AppColors.activeAccent : AppColors.borderLight,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            bearingText,
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryGreen,
+          if (aligned) ...[
+            const Icon(
+              Icons.check_circle,
+              size: 20,
+              color: AppColors.activeAccent,
+            ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: aligned ? FontWeight.w700 : FontWeight.w500,
+                color: aligned
+                    ? AppColors.activeAccent
+                    : AppColors.textSecondary,
+              ),
             ),
           ),
-          if (_placeName != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _placeName!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
-          ],
-          const SizedBox(height: 20),
-          QiblaDial(
-            qiblaBearing: bearing,
-            heading: heading,
-            northLabel: strings.qibla_northLabel,
-            kaabaLabel: strings.qibla_kaabaLabel,
-          ),
-          const SizedBox(height: 20),
-          if (_compassSupported == true)
-            Text(
-              strings.qibla_alignHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
-            ),
-          if (needsCalibration) ...[
-            const SizedBox(height: 16),
-            _NoticeCard(
-              icon: Icons.threesixty,
-              title: strings.qibla_calibrateTitle,
-              body: strings.qibla_calibrateBody,
-              accent: AppColors.warningAccent,
-              background: AppColors.warningSoft,
-              border: AppColors.warningBorder,
-            ),
-          ],
-          if (_compassSupported == false) ...[
-            const SizedBox(height: 16),
-            _NoticeCard(
-              icon: Icons.explore_off,
-              title: strings.qibla_noCompassTitle,
-              body: strings.qibla_noCompassBody,
-              accent: AppColors.textSecondary,
-              background: AppColors.sectionTint,
-              border: AppColors.borderLight,
-            ),
-          ],
         ],
       ),
     );

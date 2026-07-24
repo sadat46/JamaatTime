@@ -63,6 +63,49 @@ void main() {
     });
   });
 
+  group('isFacingQibla', () {
+    test('is true within tolerance on both sides of the bearing', () {
+      expect(isFacingQibla(qiblaBearing: 277, heading: 277), isTrue);
+      expect(isFacingQibla(qiblaBearing: 277, heading: 273), isTrue);
+      expect(isFacingQibla(qiblaBearing: 277, heading: 281), isTrue);
+    });
+
+    test('is false once past tolerance', () {
+      expect(isFacingQibla(qiblaBearing: 277, heading: 265), isFalse);
+      expect(isFacingQibla(qiblaBearing: 277, heading: 290), isFalse);
+    });
+
+    test('holds across the 359/0 wrap', () {
+      expect(isFacingQibla(qiblaBearing: 1, heading: 359), isTrue);
+      expect(isFacingQibla(qiblaBearing: 359, heading: 2), isTrue);
+    });
+
+    test('is false without a heading, since a locked dial cannot claim it', () {
+      expect(isFacingQibla(qiblaBearing: 277), isFalse);
+    });
+  });
+
+  group('shortPlaceName', () {
+    test('drops the leading plus code and keeps the recognisable parts', () {
+      expect(
+        shortPlaceName('W768+378, Savar, Dhaka District, Dhaka Division, Bangladesh'),
+        'Savar, Dhaka District',
+      );
+    });
+
+    test('leaves an already-short name alone', () {
+      expect(shortPlaceName('Savar, Dhaka'), 'Savar, Dhaka');
+    });
+
+    test('handles a name that is only a plus code', () {
+      expect(shortPlaceName('W768+378'), isNull);
+    });
+
+    test('passes through null', () {
+      expect(shortPlaceName(null), isNull);
+    });
+  });
+
   group('normalizeDegrees', () {
     test('wraps negatives and overflows into 0..360', () {
       expect(normalizeDegrees(-10), closeTo(350, 0.0001));

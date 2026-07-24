@@ -10,9 +10,19 @@
   "@qibla_bearingFromNorth": {
     "placeholders": {"degrees": {"type": "String"}}
   },
-  "qibla_alignHint": "কাবা চিহ্নের সাথে কাঁটা মিলে না যাওয়া পর্যন্ত ঘুরুন।",
-  "qibla_kaabaLabel": "কাবা",
+  "qibla_facingQibla": "আপনি কিবলামুখী আছেন",
+  "qibla_turnRight": "{degrees}° ডানে ঘুরুন",
+  "@qibla_turnRight": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "qibla_turnLeft": "{degrees}° বামে ঘুরুন",
+  "@qibla_turnLeft": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
   "qibla_northLabel": "উ",
+  "qibla_eastLabel": "পূ",
+  "qibla_southLabel": "দ",
+  "qibla_westLabel": "প",
   "qibla_calibrateTitle": "কম্পাস ক্যালিব্রেট করা প্রয়োজন",
   "qibla_calibrateBody": "ধাতব বস্তু ও চুম্বক থেকে দূরে গিয়ে ফোনটি কয়েকবার ৮ আকৃতিতে ঘোরান।",
   "qibla_noCompassTitle": "কম্পাস সেন্সর নেই",
