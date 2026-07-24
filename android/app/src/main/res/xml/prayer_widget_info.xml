@@ -10,5 +10,5 @@
     android:initialLayout="@layout/prayer_widget"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
-    android:previewImage="@mipmap/ic_launcher"
+    android:previewImage="@mipmap/launcher_icon"
     android:initialKeyguardLayout="@layout/prayer_widget"/>
