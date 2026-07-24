@@ -14,6 +14,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,6 +37,9 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
 
         /** Low-pass weight applied to each new sample; smaller = smoother but laggier. */
         private const val SMOOTHING_ALPHA = 0.15f
+
+        /** Tilt change worth re-emitting for; keeps the hold-flat hint responsive. */
+        private const val MIN_EMIT_TILT_DELTA_DEGREES = 3.0
     }
 
     private val sensorManager =
@@ -94,6 +98,7 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
 
         private var lastEmittedHeading: Double? = null
         private var lastEmittedAccuracy: Int? = null
+        private var lastEmittedTilt: Double? = null
 
         override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
             sink = events
@@ -138,6 +143,7 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
             hasSmoothedValue = false
             lastEmittedHeading = null
             lastEmittedAccuracy = null
+            lastEmittedTilt = null
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
@@ -145,7 +151,13 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
             val heading = lastEmittedHeading ?: return
             if (accuracy == lastEmittedAccuracy) return
             lastEmittedAccuracy = accuracy
-            sink?.success(mapOf("heading" to heading, "accuracy" to accuracy))
+            sink?.success(
+                mapOf(
+                    "heading" to heading,
+                    "accuracy" to accuracy,
+                    "tilt" to (lastEmittedTilt ?: 0.0),
+                )
+            )
         }
 
         override fun onSensorChanged(event: SensorEvent?) {
@@ -167,9 +179,29 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
             remapForDisplayRotation()
             SensorManager.getOrientation(remappedMatrix, orientation)
 
+            // orientation[0] is atan2(R[1], R[4]) — the azimuth of the phone's top
+            // edge projected onto the horizontal plane. That is exactly the flat
+            // compass the dial draws, so it is the single convention used here.
+            //
+            // Do NOT switch reference axes by tilt. Aiming along the screen normal
+            // instead (AXIS_X/AXIS_Z) points out of the *front* of the phone, i.e.
+            // back at the user, which reverses the heading; and swapping convention
+            // mid-interaction makes the dial jump. The projection above does decay
+            // as the phone is tilted toward vertical, so report the tilt and let the
+            // UI ask the user to level the phone rather than guessing for them.
             val magneticHeading = Math.toDegrees(orientation[0].toDouble())
             val trueHeading = normalize(magneticHeading + declination())
-            emit(smooth(trueHeading), event.accuracy)
+            emit(smooth(trueHeading), event.accuracy, tiltFromFlat())
+        }
+
+        /**
+         * Angle between the screen normal and straight up, in degrees: 0 when the
+         * phone lies flat face-up, 90 when it is held vertical. Derived from the
+         * matrix so it accounts for roll as well as pitch.
+         */
+        private fun tiltFromFlat(): Double {
+            val cosTilt = remappedMatrix[8].coerceIn(-1f, 1f)
+            return Math.toDegrees(acos(cosTilt).toDouble())
         }
 
         private fun readRotationVector(event: SensorEvent): Boolean {
@@ -245,13 +277,20 @@ class QiblaCompassChannel(messenger: BinaryMessenger, private val context: Conte
             )
         }
 
-        private fun emit(heading: Double, accuracy: Int) {
+        private fun emit(heading: Double, accuracy: Int, tilt: Double) {
             val previous = lastEmittedHeading
-            val movedEnough = previous == null || angularDistance(previous, heading) >= MIN_EMIT_DELTA_DEGREES
-            if (!movedEnough && accuracy == lastEmittedAccuracy) return
+            val movedEnough = previous == null ||
+                angularDistance(previous, heading) >= MIN_EMIT_DELTA_DEGREES
+            val previousTilt = lastEmittedTilt
+            val tiltedEnough = previousTilt == null ||
+                abs(previousTilt - tilt) >= MIN_EMIT_TILT_DELTA_DEGREES
+            if (!movedEnough && !tiltedEnough && accuracy == lastEmittedAccuracy) return
             lastEmittedHeading = heading
             lastEmittedAccuracy = accuracy
-            sink?.success(mapOf("heading" to heading, "accuracy" to accuracy))
+            lastEmittedTilt = tilt
+            sink?.success(
+                mapOf("heading" to heading, "accuracy" to accuracy, "tilt" to tilt)
+            )
         }
 
         private fun angularDistance(from: Double, to: Double): Double {

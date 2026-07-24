@@ -182,6 +182,18 @@ abstract class AppLocalizations {
   /// **'W'**
   String get qibla_westLabel;
 
+  /// Heading shown when the phone is tilted too far from level
+  ///
+  /// In en, this message translates to:
+  /// **'Hold your phone flat'**
+  String get qibla_holdFlatTitle;
+
+  /// Explains why a level phone is required for an accurate heading
+  ///
+  /// In en, this message translates to:
+  /// **'Lay the phone flat in your palm, parallel to the ground. Tilted upright, the compass cannot read your direction accurately.'**
+  String get qibla_holdFlatBody;
+
   /// Heading shown when sensor accuracy is low
   ///
   /// In en, this message translates to:

@@ -57,6 +57,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get qibla_westLabel => 'W';
 
   @override
+  String get qibla_holdFlatTitle => 'Hold your phone flat';
+
+  @override
+  String get qibla_holdFlatBody =>
+      'Lay the phone flat in your palm, parallel to the ground. Tilted upright, the compass cannot read your direction accurately.';
+
+  @override
   String get qibla_calibrateTitle => 'Compass needs calibration';
 
   @override

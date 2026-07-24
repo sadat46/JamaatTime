@@ -23,6 +23,8 @@
   "qibla_eastLabel": "পূ",
   "qibla_southLabel": "দ",
   "qibla_westLabel": "প",
+  "qibla_holdFlatTitle": "ফোনটি সমতলভাবে ধরুন",
+  "qibla_holdFlatBody": "ফোনটি হাতের তালুতে মাটির সমান্তরালভাবে রাখুন। খাড়া করে ধরলে কম্পাস সঠিক দিক নির্ণয় করতে পারে না।",
   "qibla_calibrateTitle": "কম্পাস ক্যালিব্রেট করা প্রয়োজন",
   "qibla_calibrateBody": "ধাতব বস্তু ও চুম্বক থেকে দূরে গিয়ে ফোনটি কয়েকবার ৮ আকৃতিতে ঘোরান।",
   "qibla_noCompassTitle": "কম্পাস সেন্সর নেই",

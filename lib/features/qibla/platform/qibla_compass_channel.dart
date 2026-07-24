@@ -12,16 +12,27 @@ class CompassAccuracy {
 }
 
 class CompassReading {
-  const CompassReading({required this.heading, required this.accuracy});
+  const CompassReading({
+    required this.heading,
+    required this.accuracy,
+    this.tilt = 0,
+  });
 
   factory CompassReading.fromMap(Map<Object?, Object?> map) {
     final heading = map['heading'];
     final accuracy = map['accuracy'];
+    final tilt = map['tilt'];
     return CompassReading(
       heading: heading is num ? heading.toDouble() : null,
       accuracy: accuracy is num ? accuracy.toInt() : CompassAccuracy.unreliable,
+      tilt: tilt is num ? tilt.toDouble() : 0,
     );
   }
+
+  /// Beyond this the phone is too far from level for the heading to be
+  /// trustworthy, because the heading is the top edge projected onto the
+  /// horizontal plane and that projection shrinks as the phone stands up.
+  static const double maxUsableTiltDegrees = 30;
 
   /// Degrees clockwise from true north, or null when the platform sent
   /// something unusable.
@@ -29,9 +40,15 @@ class CompassReading {
 
   final int accuracy;
 
+  /// Angle between the screen and horizontal: 0 lying flat, 90 held upright.
+  final double tilt;
+
   /// Whether the reading is trustworthy enough to point someone at the Kaaba.
   /// Low and unreliable both warrant the figure-8 calibration prompt.
   bool get needsCalibration => accuracy <= CompassAccuracy.low;
+
+  /// Whether the phone is too far from level to trust the heading.
+  bool get needsLevelling => tilt > maxUsableTiltDegrees;
 }
 
 class QiblaCompassChannel {

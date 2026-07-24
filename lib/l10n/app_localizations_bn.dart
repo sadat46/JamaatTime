@@ -57,6 +57,13 @@ class AppLocalizationsBn extends AppLocalizations {
   String get qibla_westLabel => 'প';
 
   @override
+  String get qibla_holdFlatTitle => 'ফোনটি সমতলভাবে ধরুন';
+
+  @override
+  String get qibla_holdFlatBody =>
+      'ফোনটি হাতের তালুতে মাটির সমান্তরালভাবে রাখুন। খাড়া করে ধরলে কম্পাস সঠিক দিক নির্ণয় করতে পারে না।';
+
+  @override
   String get qibla_calibrateTitle => 'কম্পাস ক্যালিব্রেট করা প্রয়োজন';
 
   @override

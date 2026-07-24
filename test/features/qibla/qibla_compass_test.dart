@@ -141,6 +141,32 @@ void main() {
       expect(reading.accuracy, CompassAccuracy.unreliable);
     });
 
+    test('parses tilt and flags a phone held too far from level', () {
+      final flat = CompassReading.fromMap(<Object?, Object?>{
+        'heading': 277,
+        'accuracy': 3,
+        'tilt': 5,
+      });
+      expect(flat.tilt, 5);
+      expect(flat.needsLevelling, isFalse);
+
+      final upright = CompassReading.fromMap(<Object?, Object?>{
+        'heading': 277,
+        'accuracy': 3,
+        'tilt': 85,
+      });
+      expect(upright.needsLevelling, isTrue);
+    });
+
+    test('defaults tilt to level when the platform omits it', () {
+      final reading = CompassReading.fromMap(<Object?, Object?>{
+        'heading': 277,
+        'accuracy': 3,
+      });
+      expect(reading.tilt, 0);
+      expect(reading.needsLevelling, isFalse);
+    });
+
     test('flags low and unreliable accuracy for calibration', () {
       expect(
         const CompassReading(

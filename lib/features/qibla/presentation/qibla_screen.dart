@@ -338,6 +338,8 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     final heading = _compassSupported == true ? _reading?.heading : null;
     final needsCalibration =
         _compassSupported == true && (_reading?.needsCalibration ?? false);
+    final needsLevelling =
+        _compassSupported == true && (_reading?.needsLevelling ?? false);
 
     final bearingText = LocaleDigits.localize(
       strings.qibla_bearingFromNorth(bearing.round().toString()),
@@ -406,6 +408,19 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
                     aligned: aligned,
                     text: _turnInstruction(strings, locale, bearing, heading),
                   ),
+                // Levelling comes first: a tilted phone makes the heading itself
+                // untrustworthy, so it outranks a calibration nudge.
+                if (needsLevelling) ...[
+                  const SizedBox(height: 16),
+                  _NoticeCard(
+                    icon: Icons.screen_rotation_alt,
+                    title: strings.qibla_holdFlatTitle,
+                    body: strings.qibla_holdFlatBody,
+                    accent: AppColors.warningAccent,
+                    background: AppColors.warningSoft,
+                    border: AppColors.warningBorder,
+                  ),
+                ],
                 if (needsCalibration) ...[
                   const SizedBox(height: 16),
                   _NoticeCard(
