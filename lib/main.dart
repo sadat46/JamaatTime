@@ -11,6 +11,11 @@ import 'screens/welcome_screen.dart';
 import 'features/qibla/presentation/qibla_screen.dart';
 import 'features/qibla/presentation/widgets/kaaba_glyph.dart';
 import 'package:home_widget/home_widget.dart';
+// Unreferenced by Dart code on purpose: pulls the RearmWorker entrypoint into
+// the AOT compilation graph. Its vm:entry-point pragma only preserves the
+// function if this library is compiled at all.
+// ignore: unused_import
+import 'services/background/rearm_entrypoint.dart';
 import 'services/notifications/notification_service.dart';
 import 'services/notifications/fcm/fcm_service.dart';
 import 'services/bookmark_service.dart';

@@ -214,6 +214,10 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 // can land on a device whose widget was placed long ago, so
                 // onEnabled will never fire again. Re-establish both here.
                 BackgroundWork.ensureScheduled(context)
+                // Immediate full re-arm: the vibration alarms just got wiped
+                // and only the owned RearmWorker engine can restore them —
+                // waiting up to 12h for the periodic chain is too long.
+                BackgroundWork.runRearmNow(context)
                 triggerDartRefresh(context)
                 updateAllWidgets(context)
             }

@@ -8,6 +8,7 @@ import '../../../services/auto_vibration_service.dart';
 import '../../../services/notifications/notification_ids.dart';
 import '../../../services/notifications/notification_service.dart';
 import '../../../services/notifications/reminders/jamaat_schedule_cache.dart';
+import '../../../services/settings_service.dart';
 
 typedef ScheduleAllNotifications =
     Future<bool> Function({
@@ -219,6 +220,19 @@ class HomeNotificationScheduler {
             schedule.jamaatTimes,
             dailyJamaatTimes: await _resolveDailyJamaat(schedule),
           );
+    }
+
+    if (scheduled) {
+      try {
+        await SettingsService().recordRearmOutcome(
+          result: 'ok',
+          armedThrough: schedule.today.add(
+            Duration(days: schedule.dailyPrayerTimes?.length ?? 2),
+          ),
+        );
+      } catch (_) {
+        // Telemetry only — never let it disturb the schedule path.
+      }
     }
   }
 

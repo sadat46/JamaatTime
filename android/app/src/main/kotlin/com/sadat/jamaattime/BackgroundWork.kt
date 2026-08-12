@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
+import androidx.work.WorkRequest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,6 +28,7 @@ object BackgroundWork {
     private const val TAG = "JT_BGWORK"
 
     const val DAILY_REARM_WORK = "daily_rearm"
+    const val REARM_NOW_WORK = "rearm_now"
     const val WIDGET_MAINTENANCE_WORK = "widget_maintenance"
 
     // Twice a day, so a single throttled run still leaves one chance to re-arm
@@ -39,8 +44,13 @@ object BackgroundWork {
     private const val REQ_DART_REFRESH = 3
 
     /**
-     * Idempotent — safe to call from every entry point. Uses KEEP so an already
-     * scheduled chain is never restarted (which would reset its period).
+     * Idempotent — safe to call from every entry point.
+     *
+     * The re-arm chain uses UPDATE, not KEEP: WorkSpecs persist the worker
+     * class name, so devices that enqueued the retired DailyRearmWorker would
+     * otherwise keep running it forever. UPDATE swaps the spec in place while
+     * preserving the already-scheduled next run time. The maintenance chain is
+     * unchanged and stays on KEEP so its period is never reset.
      *
      * Must be called from app start and BOOT_COMPLETED, not only from
      * [PrayerWidgetProvider.onEnabled]: that fires only when the *first* widget
@@ -52,11 +62,15 @@ object BackgroundWork {
             val wm = WorkManager.getInstance(context)
             wm.enqueueUniquePeriodicWork(
                 DAILY_REARM_WORK,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequest.Builder(
-                    DailyRearmWorker::class.java,
+                    RearmWorker::class.java,
                     REARM_INTERVAL_HOURS,
                     TimeUnit.HOURS,
+                ).setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL,
+                    WorkRequest.MIN_BACKOFF_MILLIS,
+                    TimeUnit.MILLISECONDS,
                 ).build(),
             )
             wm.enqueueUniquePeriodicWork(
@@ -71,6 +85,31 @@ object BackgroundWork {
             Log.i(TAG, "periodic work ensured")
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to enqueue periodic work", t)
+        }
+    }
+
+    /**
+     * One-shot immediate re-arm. Used after boot and app update, when every
+     * AlarmManager entry has just been wiped and waiting up to 12h for the
+     * periodic chain would leave the phone silent — the notification plugin's
+     * boot receiver restores its own alarms natively, but the auto-vibration
+     * alarms can only come back through a Dart re-arm.
+     */
+    fun runRearmNow(context: Context) {
+        try {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                REARM_NOW_WORK,
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequest.Builder(RearmWorker::class.java)
+                    .setBackoffCriteria(
+                        BackoffPolicy.EXPONENTIAL,
+                        WorkRequest.MIN_BACKOFF_MILLIS,
+                        TimeUnit.MILLISECONDS,
+                    ).build(),
+            )
+            Log.i(TAG, "one-shot rearm enqueued")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to enqueue one-shot rearm", t)
         }
     }
 

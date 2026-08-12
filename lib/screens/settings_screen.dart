@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/app_locale_controller.dart';
 import '../core/app_version.dart';
@@ -43,6 +44,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   };
   bool _exactAlarmsGranted = true;
   bool _batteryOptimizationIgnored = true;
+  ({DateTime? lastRearm, String? result, DateTime? armedThrough})
+  _rearmHealth = (lastRearm: null, result: null, armedThrough: null);
   bool _autoVibrationEnabled = false;
   int _autoVibrationMinutesBefore =
       SettingsService.defaultAutoVibrationMinutesBefore;
@@ -78,7 +81,15 @@ class _SettingsScreenState extends State<SettingsScreen>
       _refreshBatteryOptimizationStatus();
       _refreshAutoVibrationDndAccess();
       _resolvePendingAutoVibrationEnable();
+      _refreshRearmHealth();
     }
+  }
+
+  Future<void> _refreshRearmHealth() async {
+    final health = await _settingsService.getRearmHealth();
+    if (!mounted) return;
+    setState(() => _rearmHealth = health);
+    _refreshOpenSubpage();
   }
 
   Future<void> _resolvePendingAutoVibrationEnable() async {
@@ -143,6 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final autoVibrationDndAccess = Platform.isAndroid
         ? await _autoVibrationService.hasDndAccess()
         : false;
+    final rearmHealth = await _settingsService.getRearmHealth();
 
     if (!mounted) return;
     setState(() {
@@ -158,6 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       };
       _exactAlarmsGranted = exactAlarms;
       _batteryOptimizationIgnored = batteryIgnored;
+      _rearmHealth = rearmHealth;
       _autoVibrationEnabled = autoVibrationEnabled;
       _autoVibrationMinutesBefore = autoVibrationBefore;
       _autoVibrationMinutesAfter = autoVibrationAfter;
@@ -603,6 +616,108 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             child: Text(
               exempt ? _tr('পরিচালনা করুন', 'Manage') : _tr('অনুমতি দিন', 'Allow'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Health readout for the background re-arm chain, fed by
+  /// [SettingsService.recordRearmOutcome]. This is what lets a user (or a
+  /// remote tester) confirm reminders are alive without adb.
+  Widget _buildRearmHealthTile() {
+    final health = _rearmHealth;
+    final now = DateTime.now();
+    final lastRearm = health.lastRearm;
+    final armedThrough = health.armedThrough;
+
+    // Healthy: a re-arm succeeded recently enough that the armed horizon
+    // still extends comfortably past now. The 12h worker means anything
+    // older than ~26h signals the chain is being throttled.
+    final recentRearm =
+        lastRearm != null && now.difference(lastRearm).inHours <= 26;
+    final horizonOk =
+        armedThrough != null &&
+        armedThrough.isAfter(now.add(const Duration(days: 1)));
+    final healthy = recentRearm && horizonOk && health.result != 'failed';
+
+    final accent = healthy ? _brandGreen : const Color(0xFFD84315);
+    final statusLabel = healthy
+        ? _tr('সচল', 'Healthy')
+        : _tr('নজর দিন', 'Attention');
+
+    final dateFmt = DateFormat('d MMM, h:mm a', _locale == 'bn' ? 'bn' : 'en');
+    final String descriptionLabel;
+    if (lastRearm == null) {
+      descriptionLabel = _tr(
+        'এখনও কোনো স্বয়ংক্রিয় রি-আর্ম রেকর্ড হয়নি। অ্যাপটি একবার খুললে এটি চালু হবে।',
+        'No automatic re-arm recorded yet. Opening the app once starts it.',
+      );
+    } else {
+      final lastLabel = dateFmt.format(lastRearm);
+      final throughLabel = armedThrough == null
+          ? '-'
+          : dateFmt.format(armedThrough);
+      descriptionLabel = _tr(
+        'সর্বশেষ রি-আর্ম: $lastLabel। রিমাইন্ডার প্রস্তুত আছে $throughLabel পর্যন্ত।',
+        'Last re-arm: $lastLabel. Reminders armed until $throughLabel.',
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            healthy ? Icons.health_and_safety : Icons.report_problem_outlined,
+            size: 20,
+            color: accent,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _tr('রিমাইন্ডার স্ট্যাটাস', 'Reminder status'),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withAlpha(26),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  descriptionLabel,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                ),
+              ],
             ),
           ),
         ],
@@ -1357,7 +1472,11 @@ class _SettingsScreenState extends State<SettingsScreen>
               'তালিকা থেকে JamaatTime বেছে নিয়ে "অপ্টিমাইজ করবেন না" নির্বাচন করুন।',
               'Pick JamaatTime from the list, then choose "Don\'t optimize".',
             ),
-            children: [_buildBatteryOptimizationTile(showTitle: false)],
+            children: [
+              _buildBatteryOptimizationTile(showTitle: false),
+              const SizedBox(height: 8),
+              _buildRearmHealthTile(),
+            ],
           ),
       ],
     );

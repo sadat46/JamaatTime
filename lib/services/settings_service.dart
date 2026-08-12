@@ -49,6 +49,9 @@ class SettingsService {
   static const String _keySetupComplete = 'setup_complete';
   static const String _keyBatteryOptimizationPromptShown =
       'battery_optimization_prompt_shown';
+  static const String _keyLastRearmEpochMs = 'last_rearm_epoch_ms';
+  static const String _keyLastRearmResult = 'last_rearm_result';
+  static const String _keyArmedThroughEpochMs = 'armed_through_epoch_ms';
   static const int defaultAutoVibrationMinutesBefore = 5;
   static const int defaultAutoVibrationMinutesAfter = 15;
   static const int maxAutoVibrationMinutesBefore = 20;
@@ -234,6 +237,45 @@ class SettingsService {
   Future<void> setBatteryOptimizationPromptShown(bool shown) async {
     final prefs = await _prefs;
     await prefs.setBool(_keyBatteryOptimizationPromptShown, shown);
+  }
+
+  /// Records the outcome of a re-arm pass (background worker or foreground
+  /// scheduler) so the settings screen can show reminder health without adb.
+  ///
+  /// Deliberately does NOT fire [onSettingsChanged]: the settings listener
+  /// itself triggers a re-arm, and recording from inside a re-arm would loop.
+  Future<void> recordRearmOutcome({
+    required String result,
+    DateTime? armedThrough,
+  }) async {
+    final prefs = await _prefs;
+    await prefs.setInt(
+      _keyLastRearmEpochMs,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await prefs.setString(_keyLastRearmResult, result);
+    if (armedThrough != null) {
+      await prefs.setInt(
+        _keyArmedThroughEpochMs,
+        armedThrough.millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  Future<({DateTime? lastRearm, String? result, DateTime? armedThrough})>
+  getRearmHealth() async {
+    final prefs = await _prefs;
+    final last = prefs.getInt(_keyLastRearmEpochMs);
+    final through = prefs.getInt(_keyArmedThroughEpochMs);
+    return (
+      lastRearm: last == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(last),
+      result: prefs.getString(_keyLastRearmResult),
+      armedThrough: through == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(through),
+    );
   }
 
   Future<bool> getAutoVibrationEnabled() async {

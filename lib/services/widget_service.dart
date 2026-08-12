@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
-import '../core/app_locale_controller.dart';
 import '../core/app_text.dart';
 import '../core/locale_prefs.dart';
 import '../models/jamaat_location.dart';
@@ -16,6 +15,7 @@ import '../services/local_jamaat_service.dart';
 import '../services/notifications/notification_ids.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/notifications/reminders/jamaat_schedule_cache.dart';
+import '../services/notifications/reminders/jamaat_schedule_cache_writer.dart';
 import '../services/prayer_aux_calculator.dart';
 import '../services/prayer_time_engine.dart';
 import '../services/settings_service.dart';
@@ -26,15 +26,25 @@ import 'hijri_date_converter.dart';
 /// Top-level background callback for home widget refresh and the daily re-arm.
 /// Must be top-level (not inside a class) for home_widget background execution.
 ///
-/// This is the **only** path that keeps the app alive when the user never opens
-/// it, so it re-arms notifications and vibration as well as refreshing the
-/// widget. Android grants a broadcast-started background isolate roughly ten
-/// seconds of allowlist; work is therefore ordered strictly local-first —
-/// prayer math, cached jamaat, arming alarms, writing widget prefs — and only
-/// then touches Firebase/the network. If the isolate is frozen partway, the
-/// user-visible guarantees have already been met.
+/// Runs inside home_widget's broadcast-started isolate, which Android grants
+/// roughly ten seconds of allowlist — so this path never touches the network.
+/// The owned RearmWorker runs the same body via `rearmEntrypoint` with network
+/// allowed. Note the auto-vibration channel is not registered on home_widget's
+/// engine, so only the RearmWorker/foreground paths can re-arm vibration.
 @pragma('vm:entry-point')
 Future<void> backgroundCallback(Uri? uri) async {
+  await performBackgroundRearm(allowNetwork: false);
+}
+
+/// Shared background re-arm body.
+///
+/// This is what keeps the app alive when the user never opens it, so it
+/// re-arms notifications and vibration as well as refreshing the widget. Work
+/// is ordered strictly local-first — prayer math, cached jamaat, arming
+/// alarms, writing widget prefs — and only then ([allowNetwork] permitting)
+/// touches Firebase. If the isolate is frozen partway, the user-visible
+/// guarantees have already been met.
+Future<void> performBackgroundRearm({required bool allowNetwork}) async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
 
@@ -87,6 +97,30 @@ Future<void> backgroundCallback(Uri? uri) async {
         ? hijriOffset
         : 0;
 
+    Future<void> armAndWrite(List<Map<String, dynamic>?> dailyJamaat) async {
+      await _rearmFromBackground(
+        config: config,
+        jamaatLocation: jamaatLocation,
+        dailyPrayerTimes: horizon,
+        dailyJamaatTimes: dailyJamaat,
+      );
+
+      await WidgetService.updateWidgetData(
+        times: daily[0],
+        locale: locale,
+        locationName: prayerLocation.locationName,
+        date: now,
+        hijriOffsetDays: effectiveHijriOffset,
+        tomorrowFajr: daily[1]['Fajr'],
+        tomorrowTimes: daily[1],
+        tomorrowJamaatTimes: dailyJamaat.length > 1 ? dailyJamaat[1] : null,
+        dayAfterTomorrowFajr: daily[2]['Fajr'],
+        jamaatTimes: dailyJamaat.isNotEmpty ? dailyJamaat[0] : null,
+        dailyPrayerTimes: daily,
+        dailyJamaatTimes: dailyJamaat,
+      );
+    }
+
     // Cache/local only — never network. A stale-but-present schedule beats
     // being killed mid-fetch with nothing armed.
     final dailyJamaat = await WidgetService.resolveHorizonJamaatTimes(
@@ -95,27 +129,28 @@ Future<void> backgroundCallback(Uri? uri) async {
       dailyPrayerTimes: horizon,
     );
 
-    await _rearmFromBackground(
-      config: config,
-      jamaatLocation: jamaatLocation,
-      dailyPrayerTimes: horizon,
-      dailyJamaatTimes: dailyJamaat,
-    );
+    await armAndWrite(dailyJamaat);
 
-    await WidgetService.updateWidgetData(
-      times: daily[0],
-      locale: locale,
-      locationName: prayerLocation.locationName,
-      date: now,
-      hijriOffsetDays: effectiveHijriOffset,
-      tomorrowFajr: daily[1]['Fajr'],
-      tomorrowTimes: daily[1],
-      tomorrowJamaatTimes: dailyJamaat.length > 1 ? dailyJamaat[1] : null,
-      dayAfterTomorrowFajr: daily[2]['Fajr'],
-      jamaatTimes: dailyJamaat.isNotEmpty ? dailyJamaat[0] : null,
-      dailyPrayerTimes: daily,
-      dailyJamaatTimes: dailyJamaat,
-    );
+    // Best-effort top-up of server-mosque jamaat days the cache is missing.
+    // Runs strictly after the local work so a network stall or worker kill
+    // can never cost an armed alarm; on success everything is re-armed with
+    // the richer data (idempotent — zonedSchedule replaces by id).
+    if (allowNetwork) {
+      final added = await _topUpServerJamaatCache(
+        jamaatLocation: jamaatLocation,
+        startDate: today,
+        dailyPrayerTimes: horizon,
+        existing: dailyJamaat,
+      );
+      if (added) {
+        final refreshed = await WidgetService.resolveHorizonJamaatTimes(
+          jamaatLocation: jamaatLocation,
+          startDate: today,
+          dailyPrayerTimes: horizon,
+        );
+        await armAndWrite(refreshed);
+      }
+    }
   } catch (e, st) {
     // Background callback errors are non-fatal but must be visible in logcat
     // so we can diagnose stale-widget reports.
@@ -126,21 +161,29 @@ Future<void> backgroundCallback(Uri? uri) async {
 /// Re-arms every alarm the app owns from the background isolate.
 ///
 /// Kept separate from the widget refresh so a failure here can never prevent
-/// the widget from being written, and vice versa.
+/// the widget from being written, and vice versa. Each step is isolated: the
+/// vibration channel legitimately does not exist on home_widget's engine, and
+/// its MissingPluginException must never abort the notification step's work.
 Future<void> _rearmFromBackground({
   required LocationConfig config,
   required JamaatLocation jamaatLocation,
   required List<Map<String, DateTime?>> dailyPrayerTimes,
   required List<Map<String, dynamic>?> dailyJamaatTimes,
 }) async {
-  try {
-    final notifications = NotificationService();
-    // Without these the scheduler would fall back to Asia/Dhaka and a null
-    // jamaat scope, silently arming nothing.
-    notifications.setLocationConfig(config);
-    notifications.setJamaatLocation(jamaatLocation);
+  final notifications = NotificationService();
+  // Without these the scheduler would fall back to Asia/Dhaka and a null
+  // jamaat scope, silently arming nothing.
+  notifications.setLocationConfig(config);
+  notifications.setJamaatLocation(jamaatLocation);
 
-    await notifications.scheduleAllNotifications(
+  var notified = false;
+  try {
+    // Headless: no Activity exists here, and the standard init path's
+    // permission prompt NPEs natively — which used to leave the service
+    // uninitialized and silently disarm every background re-arm.
+    await notifications.initializeHeadless();
+
+    notified = await notifications.scheduleAllNotifications(
       todayPrayerTimes: dailyPrayerTimes.first,
       tomorrowPrayerTimes: dailyPrayerTimes.length > 1
           ? dailyPrayerTimes[1]
@@ -153,19 +196,99 @@ Future<void> _rearmFromBackground({
           : null,
       dailyPrayerTimes: dailyPrayerTimes,
     );
+  } catch (e, st) {
+    debugPrint('JT_NOTIFY bgcb notification rearm failed: $e\n$st');
+  }
 
+  var vibrated = false;
+  try {
     await AutoVibrationService().reschedule(
       dailyJamaatTimes.isNotEmpty ? dailyJamaatTimes.first : null,
       dailyJamaatTimes: dailyJamaatTimes,
     );
-
-    debugPrint(
-      'JT_NOTIFY bgcb rearm done days=${dailyPrayerTimes.length} '
-      'jamaat_days=${dailyJamaatTimes.where((d) => d != null).length}',
-    );
-  } catch (e, st) {
-    debugPrint('JT_NOTIFY bgcb rearm failed: $e\n$st');
+    vibrated = true;
+  } catch (e) {
+    debugPrint('JT_NOTIFY bgcb vibration rearm failed: $e');
   }
+
+  debugPrint(
+    'JT_NOTIFY bgcb rearm done notified=$notified vibrated=$vibrated '
+    'days=${dailyPrayerTimes.length} '
+    'jamaat_days=${dailyJamaatTimes.where((d) => d != null).length}',
+  );
+
+  try {
+    final now = DateTime.now();
+    await SettingsService().recordRearmOutcome(
+      result: notified
+          ? (vibrated ? 'ok' : 'partial')
+          : 'failed',
+      armedThrough: notified
+          ? DateTime(
+              now.year,
+              now.month,
+              now.day,
+            ).add(Duration(days: dailyPrayerTimes.length))
+          : null,
+    );
+  } catch (_) {
+    // Telemetry only — never let it disturb the re-arm.
+  }
+}
+
+/// Fetches server-mosque jamaat times for horizon days missing from the cache
+/// and persists them. Returns true when at least one day was added.
+///
+/// Network path — only reachable from the owned RearmWorker, never from the
+/// broadcast-started isolate. Mirrors `HomeController._prefetchHorizonJamaat`,
+/// including baking the computed Maghrib jamaat into the cached entry.
+Future<bool> _topUpServerJamaatCache({
+  required JamaatLocation jamaatLocation,
+  required DateTime startDate,
+  required List<Map<String, DateTime?>> dailyPrayerTimes,
+  required List<Map<String, dynamic>?> existing,
+}) async {
+  // Local-mosque times are computed on device; only server mosques need I/O.
+  if (jamaatLocation.source != JamaatSource.serverMosque) return false;
+  final scope = jamaatLocation.scopeKey;
+  final city = jamaatLocation.city;
+  if (scope == null || city == null || city.isEmpty) return false;
+
+  final writer = JamaatScheduleCacheWriter();
+  var added = false;
+  for (var day = 0; day < dailyPrayerTimes.length; day++) {
+    if (day < existing.length && existing[day] != null) continue;
+    final date = startDate.add(Duration(days: day));
+    try {
+      final fetched = await JamaatService()
+          .getJamaatTimes(city: city, date: date)
+          .timeout(const Duration(seconds: 8), onTimeout: () => null);
+      if (fetched == null) continue;
+
+      final times = Map<String, dynamic>.from(fetched);
+      final maghribJamaat = PrayerAuxCalculator.instance
+          .calculateMaghribJamaatTime(
+            maghribPrayerTime: dailyPrayerTimes[day]['Maghrib'],
+            selectedCity: city,
+          );
+      if (maghribJamaat != '-') {
+        times['maghrib'] = maghribJamaat;
+      }
+
+      final wrote = await writer.writeForDate(
+        scope: scope,
+        date: date,
+        jamaatTimes: times,
+      );
+      added = added || wrote;
+    } catch (e) {
+      debugPrint('JT_NOTIFY rearm jamaat top-up failed day=$day: $e');
+    }
+  }
+  if (added) {
+    debugPrint('JT_NOTIFY rearm jamaat top-up wrote missing days');
+  }
+  return added;
 }
 
 class WidgetService {
@@ -216,7 +339,11 @@ class WidgetService {
     List<Map<String, dynamic>?>? dailyJamaatTimes,
   }) {
     if (dailyPrayerTimes == null || dailyPrayerTimes.isEmpty) {
-      return [HomeWidget.saveWidgetData<int>('horizon_day_count', 0)];
+      // Preserve whatever ring is already stored. Writing horizon_day_count=0
+      // here meant every horizon-less refresh collapsed the native fallback
+      // to the one-day promotion — the widget then froze ~2 days after the
+      // last full write.
+      return const [];
     }
 
     final localeCode = locale.languageCode.toLowerCase();
@@ -592,39 +719,6 @@ class WidgetService {
   static DateFormat widgetTimeFormatForLocale(Locale locale) {
     final localeCode = locale.languageCode.toLowerCase();
     return DateFormat(_fmt, localeCode == 'bn' ? 'bn' : 'en');
-  }
-
-  static Future<void> forceRefresh({
-    required Map<String, DateTime?> times,
-    required String locationName,
-    required DateTime date,
-    required int hijriOffsetDays,
-    DateTime? tomorrowFajr,
-    Map<String, DateTime?>? tomorrowTimes,
-    Map<String, dynamic>? tomorrowJamaatTimes,
-    DateTime? dayAfterTomorrowFajr,
-    Map<String, dynamic>? jamaatTimes,
-  }) async {
-    Locale locale;
-    try {
-      locale = AppLocaleController.instance.current;
-    } catch (_) {
-      final code = await LocalePrefs.read();
-      locale = LocalePrefs.toLocale(code);
-    }
-
-    await updateWidgetData(
-      times: times,
-      locale: locale,
-      locationName: locationName,
-      date: date,
-      hijriOffsetDays: hijriOffsetDays,
-      tomorrowFajr: tomorrowFajr,
-      tomorrowTimes: tomorrowTimes,
-      tomorrowJamaatTimes: tomorrowJamaatTimes,
-      dayAfterTomorrowFajr: dayAfterTomorrowFajr,
-      jamaatTimes: jamaatTimes,
-    );
   }
 
   /// Jamaat times for a whole horizon **without touching the network**, indexed
