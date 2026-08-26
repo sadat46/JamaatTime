@@ -52,6 +52,8 @@ class SettingsService {
   static const String _keyLastRearmEpochMs = 'last_rearm_epoch_ms';
   static const String _keyLastRearmResult = 'last_rearm_result';
   static const String _keyArmedThroughEpochMs = 'armed_through_epoch_ms';
+  static const String _keyLastWidgetWriteEpochMs = 'last_widget_write_epoch_ms';
+  static const String _keyLastWidgetWriteResult = 'last_widget_write_result';
   static const int defaultAutoVibrationMinutesBefore = 5;
   static const int defaultAutoVibrationMinutesAfter = 15;
   static const int maxAutoVibrationMinutesBefore = 20;
@@ -275,6 +277,31 @@ class SettingsService {
       armedThrough: through == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(through),
+    );
+  }
+
+  /// Records whether the widget payload write landed. On a release build
+  /// `run-as` cannot read HomeWidgetPreferences, so this is the only way a
+  /// stale-widget report is diagnosable without a debug install.
+  ///
+  /// Like [recordRearmOutcome], deliberately does not fire [onSettingsChanged].
+  Future<void> recordWidgetWriteOutcome({required String result}) async {
+    final prefs = await _prefs;
+    await prefs.setInt(
+      _keyLastWidgetWriteEpochMs,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await prefs.setString(_keyLastWidgetWriteResult, result);
+  }
+
+  Future<({DateTime? lastWrite, String? result})> getWidgetWriteHealth() async {
+    final prefs = await _prefs;
+    final last = prefs.getInt(_keyLastWidgetWriteEpochMs);
+    return (
+      lastWrite: last == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(last),
+      result: prefs.getString(_keyLastWidgetWriteResult),
     );
   }
 

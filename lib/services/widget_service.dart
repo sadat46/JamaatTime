@@ -5,6 +5,7 @@ import 'package:adhan_dart/adhan_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import '../core/app_text.dart';
+import '../core/intl_bootstrap.dart';
 import '../core/locale_prefs.dart';
 import '../models/jamaat_location.dart';
 import '../models/location_config.dart';
@@ -40,13 +41,18 @@ Future<void> backgroundCallback(Uri? uri) async {
 ///
 /// This is what keeps the app alive when the user never opens it, so it
 /// re-arms notifications and vibration as well as refreshing the widget. Work
-/// is ordered strictly local-first — prayer math, cached jamaat, arming
-/// alarms, writing widget prefs — and only then ([allowNetwork] permitting)
-/// touches Firebase. If the isolate is frozen partway, the user-visible
-/// guarantees have already been met.
+/// is ordered strictly local-first — prayer math, cached jamaat, writing widget
+/// prefs, arming alarms — and only then ([allowNetwork] permitting) touches
+/// Firebase. If the isolate is frozen partway, the user-visible guarantees have
+/// already been met.
+///
+/// The widget write goes before the alarm arming on purpose: nothing retries a
+/// missed widget write, while alarm arming is idempotent and re-attempted by
+/// both the periodic worker and the foreground.
 Future<void> performBackgroundRearm({required bool allowNetwork}) async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
+  await ensureDateFormattingInitialized();
 
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -67,7 +73,10 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
         SettingsService.defaultBangladeshHijriOffsetDays;
 
     final config = prayerLocation.toLocationConfig();
-    final coords = Coordinates(prayerLocation.latitude, prayerLocation.longitude);
+    final coords = Coordinates(
+      prayerLocation.latitude,
+      prayerLocation.longitude,
+    );
 
     final calcService = PrayerTimeEngine.instance;
     final params = calcService.getCalculationParametersForConfig(config);
@@ -98,13 +107,10 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
         : 0;
 
     Future<void> armAndWrite(List<Map<String, dynamic>?> dailyJamaat) async {
-      await _rearmFromBackground(
-        config: config,
-        jamaatLocation: jamaatLocation,
-        dailyPrayerTimes: horizon,
-        dailyJamaatTimes: dailyJamaat,
-      );
-
+      // Widget payload first: it is cheap, purely local, and nothing retries it
+      // if the isolate is frozen or killed partway. Alarm arming is idempotent
+      // (zonedSchedule replaces by id) and two independent chains re-attempt
+      // it, so it is the safer half to leave until last.
       await WidgetService.updateWidgetData(
         times: daily[0],
         locale: locale,
@@ -117,6 +123,13 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
         dayAfterTomorrowFajr: daily[2]['Fajr'],
         jamaatTimes: dailyJamaat.isNotEmpty ? dailyJamaat[0] : null,
         dailyPrayerTimes: daily,
+        dailyJamaatTimes: dailyJamaat,
+      );
+
+      await _rearmFromBackground(
+        config: config,
+        jamaatLocation: jamaatLocation,
+        dailyPrayerTimes: horizon,
         dailyJamaatTimes: dailyJamaat,
       );
     }
@@ -220,9 +233,7 @@ Future<void> _rearmFromBackground({
   try {
     final now = DateTime.now();
     await SettingsService().recordRearmOutcome(
-      result: notified
-          ? (vibrated ? 'ok' : 'partial')
-          : 'failed',
+      result: notified ? (vibrated ? 'ok' : 'partial') : 'failed',
       armedThrough: notified
           ? DateTime(
               now.year,
@@ -331,7 +342,7 @@ class WidgetService {
   ///
   /// Keys are mirrored in `WidgetState.selectDayForMidnight`; changing one
   /// without the other silently disables the fallback.
-  static List<Future<bool?>> _horizonRingEntries({
+  static Map<String, Object> _ringPayload({
     required DateTime startDate,
     required int hijriOffsetDays,
     required Locale locale,
@@ -343,16 +354,13 @@ class WidgetService {
       // here meant every horizon-less refresh collapsed the native fallback
       // to the one-day promotion — the widget then froze ~2 days after the
       // last full write.
-      return const [];
+      return const {};
     }
 
     final localeCode = locale.languageCode.toLowerCase();
-    final entries = <Future<bool?>>[
-      HomeWidget.saveWidgetData<int>(
-        'horizon_day_count',
-        dailyPrayerTimes.length,
-      ),
-    ];
+    final payload = <String, Object>{
+      'horizon_day_count': dailyPrayerTimes.length,
+    };
 
     for (var day = 0; day < dailyPrayerTimes.length; day++) {
       final date = startDate.add(Duration(days: day));
@@ -369,49 +377,58 @@ class WidgetService {
       final banglaDate = BanglaCalendar.fromGregorian(date);
       final combined = '$hijriDate  |  $banglaDate';
 
-      entries.addAll([
-        HomeWidget.saveWidgetData<int>(
-          'day_${day}_midnight',
-          date.millisecondsSinceEpoch,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'day_${day}_islamic_date',
-          localeCode == 'bn'
-              ? LocaleDigits.localize(combined, locale)
-              : combined,
-        ),
-        for (final prayer in const [
-          'Fajr',
-          'Sunrise',
-          'Dhuhr',
-          'Asr',
-          'Maghrib',
-          'Isha',
-        ])
-          HomeWidget.saveWidgetData<int>(
-            'day_${day}_epoch_${prayer.toLowerCase()}',
-            times[prayer]?.millisecondsSinceEpoch ?? 0,
-          ),
-        for (final prayer in const [
-          'Fajr',
-          'Dhuhr',
-          'Asr',
-          'Maghrib',
-          'Isha',
-        ])
-          HomeWidget.saveWidgetData<int>(
-            'day_${day}_jamaat_${prayer.toLowerCase()}',
+      payload['day_${day}_midnight'] = date.millisecondsSinceEpoch;
+      payload['day_${day}_islamic_date'] = localeCode == 'bn'
+          ? LocaleDigits.localize(combined, locale)
+          : combined;
+
+      for (final prayer in const [
+        'Fajr',
+        'Sunrise',
+        'Dhuhr',
+        'Asr',
+        'Maghrib',
+        'Isha',
+      ]) {
+        payload['day_${day}_epoch_${prayer.toLowerCase()}'] =
+            times[prayer]?.millisecondsSinceEpoch ?? 0;
+      }
+      for (final prayer in const ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha']) {
+        payload['day_${day}_jamaat_${prayer.toLowerCase()}'] =
             resolveTodayJamaatTime(
-                  now: date,
-                  prayerName: prayer,
-                  jamaatTimes: jamaat,
-                )?.millisecondsSinceEpoch ??
-                0,
-          ),
-      ]);
+              now: date,
+              prayerName: prayer,
+              jamaatTimes: jamaat,
+            )?.millisecondsSinceEpoch ??
+            0;
+      }
     }
 
-    return entries;
+    return payload;
+  }
+
+  /// Writes one payload group, isolating its failure from the other groups.
+  ///
+  /// Groups are awaited in order so a write cut short by a freeze or an OOM
+  /// kill leaves a consistent payload. A single failing key can no longer
+  /// discard the whole batch — and with it [HomeWidget.updateWidget] — the way
+  /// one flat `Future.wait` did.
+  static Future<bool> _writeGroup(String name, Map<String, Object> data) async {
+    if (data.isEmpty) {
+      return true;
+    }
+    try {
+      await Future.wait([
+        for (final entry in data.entries)
+          HomeWidget.saveWidgetData(entry.key, entry.value),
+      ]);
+      return true;
+    } catch (e) {
+      debugPrint(
+        'JT_WIDGET group=$name write failed (${data.length} keys): $e',
+      );
+      return false;
+    }
   }
 
   static Future<void> updateWidgetData({
@@ -429,6 +446,8 @@ class WidgetService {
     List<Map<String, dynamic>?>? dailyJamaatTimes,
   }) async {
     try {
+      await ensureDateFormattingInitialized();
+      final sw = Stopwatch()..start();
       final now = DateTime.now();
       final localeCode = locale.languageCode.toLowerCase();
       final timeFormat = widgetTimeFormatForLocale(locale);
@@ -493,225 +512,124 @@ class WidgetService {
           )?.millisecondsSinceEpoch ??
           0;
 
-      await Future.wait([
-        HomeWidget.saveWidgetData<String>('prayer_name', widgetData.prayerName),
-        HomeWidget.saveWidgetData<String>('prayer_time', widgetData.prayerTime),
-        HomeWidget.saveWidgetData<String>(
-          'remaining_label',
-          widgetData.remainingLabel,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'next_prayer_epoch_millis',
-          widgetData.nextPrayerEpochMillis,
-        ),
-        HomeWidget.saveWidgetData<bool>(
-          'countdown_running',
-          widgetData.countdownRunning,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'jamaat_label',
-          widgetData.jamaatLabel,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_millis',
-          widgetData.jamaatEpochMillis,
-        ),
-        HomeWidget.saveWidgetData<bool>(
-          'jamaat_countdown_running',
-          widgetData.jamaatCountdownRunning,
-        ),
-        HomeWidget.saveWidgetData<bool>(
-          'jamaat_time_style',
-          widgetData.jamaatTextUsesTimeStyle,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_over_epoch_millis',
-          widgetData.jamaatOverEpochMillis,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'jamaat_value_text',
-          widgetData.jamaatValueText,
-        ),
-        // 4 dynamic prayer row slots
-        HomeWidget.saveWidgetData<String>(
-          'row_label_1',
-          widgetData.rowLabels[0],
-        ),
-        HomeWidget.saveWidgetData<String>('row_time_1', widgetData.rowTimes[0]),
-        HomeWidget.saveWidgetData<String>(
-          'row_label_2',
-          widgetData.rowLabels[1],
-        ),
-        HomeWidget.saveWidgetData<String>('row_time_2', widgetData.rowTimes[1]),
-        HomeWidget.saveWidgetData<String>(
-          'row_label_3',
-          widgetData.rowLabels[2],
-        ),
-        HomeWidget.saveWidgetData<String>('row_time_3', widgetData.rowTimes[2]),
-        HomeWidget.saveWidgetData<String>(
-          'row_label_4',
-          widgetData.rowLabels[3],
-        ),
-        HomeWidget.saveWidgetData<String>('row_time_4', widgetData.rowTimes[3]),
-        HomeWidget.saveWidgetData<String>('islamic_date', islamicDate),
-        HomeWidget.saveWidgetData<String>(
-          'islamic_date_tomorrow',
-          islamicDateTomorrow,
-        ),
-        HomeWidget.saveWidgetData<String>('location', localizedLocation),
-        HomeWidget.saveWidgetData<String>('locale_code', localeCode),
-        // Raw epoch keys consumed by the native Kotlin state machine.
-        HomeWidget.saveWidgetData<int>('epoch_fajr_today', epochOf('Fajr')),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_sunrise_today',
-          epochOf('Sunrise'),
-        ),
-        HomeWidget.saveWidgetData<int>('epoch_dhuhr_today', epochOf('Dhuhr')),
-        HomeWidget.saveWidgetData<int>('epoch_asr_today', epochOf('Asr')),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_maghrib_today',
-          epochOf('Maghrib'),
-        ),
-        HomeWidget.saveWidgetData<int>('epoch_isha_today', epochOf('Isha')),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_fajr_tomorrow',
-          tomorrowFajrMillis,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_sunrise_tomorrow',
-          tomorrowEpochOf('Sunrise'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_dhuhr_tomorrow',
-          tomorrowEpochOf('Dhuhr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_asr_tomorrow',
-          tomorrowEpochOf('Asr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_maghrib_tomorrow',
-          tomorrowEpochOf('Maghrib'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_isha_tomorrow',
-          tomorrowEpochOf('Isha'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'epoch_fajr_day_after_tomorrow',
-          dayAfterTomorrowFajrMillis,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_fajr_today',
-          jamaatEpochOf('Fajr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_dhuhr_today',
-          jamaatEpochOf('Dhuhr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_asr_today',
-          jamaatEpochOf('Asr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_maghrib_today',
-          jamaatEpochOf('Maghrib'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_isha_today',
-          jamaatEpochOf('Isha'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_fajr_tomorrow',
-          tomorrowJamaatEpochOf('Fajr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_dhuhr_tomorrow',
-          tomorrowJamaatEpochOf('Dhuhr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_asr_tomorrow',
-          tomorrowJamaatEpochOf('Asr'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_maghrib_tomorrow',
-          tomorrowJamaatEpochOf('Maghrib'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'jamaat_epoch_isha_tomorrow',
-          tomorrowJamaatEpochOf('Isha'),
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'last_compute_day_epoch',
-          localMidnight.millisecondsSinceEpoch,
-        ),
-        HomeWidget.saveWidgetData<int>(
-          'next_compute_day_epoch',
-          nextLocalMidnight.millisecondsSinceEpoch,
-        ),
-        ..._horizonRingEntries(
+      // Written in survival order. The ring and the raw epochs are what lets
+      // the native widget render a correct day with no Dart running, and the
+      // compute-day stamp is the marker that says they are valid for today —
+      // so it is written only once both landed. A write truncated by a freeze
+      // or an OOM kill can then never advertise a torn payload as fresh.
+      // Cosmetic keys go last: losing one costs a label, not a day.
+      final ringOk = await _writeGroup(
+        'ring',
+        _ringPayload(
           startDate: localMidnight,
           hijriOffsetDays: hijriOffsetDays,
           locale: locale,
           dailyPrayerTimes: dailyPrayerTimes,
           dailyJamaatTimes: dailyJamaatTimes,
         ),
+      );
+
+      // Raw epoch keys consumed by the native Kotlin state machine. The two
+      // date strings ride along because WidgetState's pre-ring fallback
+      // promotes `islamic_date` from `islamic_date_tomorrow`, and that fallback
+      // is exactly the path taken when the ring is absent.
+      final scheduleOk = await _writeGroup('schedule', <String, Object>{
+        'epoch_fajr_today': epochOf('Fajr'),
+        'epoch_sunrise_today': epochOf('Sunrise'),
+        'epoch_dhuhr_today': epochOf('Dhuhr'),
+        'epoch_asr_today': epochOf('Asr'),
+        'epoch_maghrib_today': epochOf('Maghrib'),
+        'epoch_isha_today': epochOf('Isha'),
+        'epoch_fajr_tomorrow': tomorrowFajrMillis,
+        'epoch_sunrise_tomorrow': tomorrowEpochOf('Sunrise'),
+        'epoch_dhuhr_tomorrow': tomorrowEpochOf('Dhuhr'),
+        'epoch_asr_tomorrow': tomorrowEpochOf('Asr'),
+        'epoch_maghrib_tomorrow': tomorrowEpochOf('Maghrib'),
+        'epoch_isha_tomorrow': tomorrowEpochOf('Isha'),
+        'epoch_fajr_day_after_tomorrow': dayAfterTomorrowFajrMillis,
+        'jamaat_epoch_fajr_today': jamaatEpochOf('Fajr'),
+        'jamaat_epoch_dhuhr_today': jamaatEpochOf('Dhuhr'),
+        'jamaat_epoch_asr_today': jamaatEpochOf('Asr'),
+        'jamaat_epoch_maghrib_today': jamaatEpochOf('Maghrib'),
+        'jamaat_epoch_isha_today': jamaatEpochOf('Isha'),
+        'jamaat_epoch_fajr_tomorrow': tomorrowJamaatEpochOf('Fajr'),
+        'jamaat_epoch_dhuhr_tomorrow': tomorrowJamaatEpochOf('Dhuhr'),
+        'jamaat_epoch_asr_tomorrow': tomorrowJamaatEpochOf('Asr'),
+        'jamaat_epoch_maghrib_tomorrow': tomorrowJamaatEpochOf('Maghrib'),
+        'jamaat_epoch_isha_tomorrow': tomorrowJamaatEpochOf('Isha'),
+        'islamic_date': islamicDate,
+        'islamic_date_tomorrow': islamicDateTomorrow,
+      });
+
+      if (ringOk && scheduleOk) {
+        await _writeGroup('stamp', <String, Object>{
+          'last_compute_day_epoch': localMidnight.millisecondsSinceEpoch,
+          'next_compute_day_epoch': nextLocalMidnight.millisecondsSinceEpoch,
+        });
+      }
+
+      await _writeGroup('cosmetic', <String, Object>{
+        'prayer_name': widgetData.prayerName,
+        'prayer_time': widgetData.prayerTime,
+        'remaining_label': widgetData.remainingLabel,
+        'next_prayer_epoch_millis': widgetData.nextPrayerEpochMillis,
+        'countdown_running': widgetData.countdownRunning,
+        'jamaat_label': widgetData.jamaatLabel,
+        'jamaat_epoch_millis': widgetData.jamaatEpochMillis,
+        'jamaat_countdown_running': widgetData.jamaatCountdownRunning,
+        'jamaat_time_style': widgetData.jamaatTextUsesTimeStyle,
+        'jamaat_over_epoch_millis': widgetData.jamaatOverEpochMillis,
+        'jamaat_value_text': widgetData.jamaatValueText,
+        // 4 dynamic prayer row slots
+        'row_label_1': widgetData.rowLabels[0],
+        'row_time_1': widgetData.rowTimes[0],
+        'row_label_2': widgetData.rowLabels[1],
+        'row_time_2': widgetData.rowTimes[1],
+        'row_label_3': widgetData.rowLabels[2],
+        'row_time_3': widgetData.rowTimes[2],
+        'row_label_4': widgetData.rowLabels[3],
+        'row_time_4': widgetData.rowTimes[3],
+        'location': localizedLocation,
+        'locale_code': localeCode,
         // Localization payload consumed by the native Kotlin state machine.
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_fajr',
-          strings.prayer_fajr,
+        'loc_prayer_fajr': strings.prayer_fajr,
+        'loc_prayer_sunrise': strings.prayer_sunrise,
+        'loc_prayer_dhuhr': strings.prayer_dhuhr,
+        'loc_prayer_asr': strings.prayer_asr,
+        'loc_prayer_maghrib': strings.prayer_maghrib,
+        'loc_prayer_isha': strings.prayer_isha,
+        'loc_jamaat_in_suffix': strings.widget_jamaatInSuffix,
+        'loc_jamaat_ongoing': strings.widget_jamaatOngoing,
+        'loc_jamaat_over': strings.widget_jamaatOver,
+        'loc_jamaat_na': strings.widget_jamaatNA,
+        'loc_prayer_ends_in': strings.widget_prayerEndsIn,
+        'loc_next_prayer_in_template': strings.widget_nextPrayerIn('{0}'),
+        'loc_next_prayer_jamaat_template': strings.widget_nextPrayerJamaatAt(
+          '{0}',
+          '{1}',
         ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_sunrise',
-          strings.prayer_sunrise,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_dhuhr',
-          strings.prayer_dhuhr,
-        ),
-        HomeWidget.saveWidgetData<String>('loc_prayer_asr', strings.prayer_asr),
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_maghrib',
-          strings.prayer_maghrib,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_isha',
-          strings.prayer_isha,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_jamaat_in_suffix',
-          strings.widget_jamaatInSuffix,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_jamaat_ongoing',
-          strings.widget_jamaatOngoing,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_jamaat_over',
-          strings.widget_jamaatOver,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_jamaat_na',
-          strings.widget_jamaatNA,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_prayer_ends_in',
-          strings.widget_prayerEndsIn,
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_next_prayer_in_template',
-          strings.widget_nextPrayerIn('{0}'),
-        ),
-        HomeWidget.saveWidgetData<String>(
-          'loc_next_prayer_jamaat_template',
-          strings.widget_nextPrayerJamaatAt('{0}', '{1}'),
-        ),
-        HomeWidget.saveWidgetData<String>('time_format_pattern', _fmt),
-      ]);
+        'time_format_pattern': _fmt,
+      });
 
       await HomeWidget.updateWidget(androidName: _androidWidgetName);
-    } catch (e) {
-      // Widget updates are best-effort, never block the app
+      debugPrint(
+        'JT_WIDGET write ok ringDays=${dailyPrayerTimes?.length ?? 0} '
+        'ms=${sw.elapsedMilliseconds}',
+      );
+      try {
+        await SettingsService().recordWidgetWriteOutcome(result: 'ok');
+      } catch (_) {
+        // Telemetry only — a prefs failure is not a write failure.
+      }
+    } catch (e, st) {
+      // This used to be swallowed silently, which hid a LocaleDataException
+      // that made every background write a no-op for months.
+      debugPrint('JT_WIDGET updateWidgetData failed: $e\n$st');
+      try {
+        await SettingsService().recordWidgetWriteOutcome(result: 'failed');
+      } catch (_) {
+        // Telemetry only — never mask the original failure.
+      }
     }
   }
 
@@ -809,17 +727,18 @@ class WidgetService {
         }
         return resolved;
       case JamaatSource.local:
-        final localTimes =
-            await LocalJamaatService().getEffectiveTimesForDate(date);
+        final localTimes = await LocalJamaatService().getEffectiveTimesForDate(
+          date,
+        );
         if (localTimes == null) return null;
         final resolved = localTimes.toJamaatMap();
         // Local mode has no mosque city — the calculator uses the default
         // offset so Maghrib stays derived from prayer Maghrib.
         final maghribJamaat = PrayerAuxCalculator.instance
             .calculateMaghribJamaatTime(
-          maghribPrayerTime: prayerTimes['Maghrib'],
-          selectedCity: jamaatLocation.city,
-        );
+              maghribPrayerTime: prayerTimes['Maghrib'],
+              selectedCity: jamaatLocation.city,
+            );
         if (maghribJamaat != '-') {
           resolved['maghrib'] = maghribJamaat;
         }
