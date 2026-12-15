@@ -1,6 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/locale_text.dart';
 import '../../../data/zakat_data.dart';
@@ -98,10 +97,7 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
 
   String _formatCurrency(BuildContext context, double amount) {
     final prefix = context.isEnglish ? 'BDT ' : '৳ ';
-    return '$prefix${amount.toStringAsFixed(2).replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]},',
-        )}';
+    return '$prefix${amount.toStringAsFixed(2).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')}';
   }
 
   List<String> _localizedIneligibleRecipients(BuildContext context) {
@@ -148,8 +144,9 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
           controller: _tabController,
           indicatorColor: theme.colorScheme.primary,
           labelColor: theme.appBarTheme.foregroundColor,
-          unselectedLabelColor:
-              theme.appBarTheme.foregroundColor?.withValues(alpha: 0.6),
+          unselectedLabelColor: theme.appBarTheme.foregroundColor?.withValues(
+            alpha: 0.6,
+          ),
           tabs: [
             Tab(
               text: context.tr(bn: 'ক্যালকুলেটর', en: 'Calculator'),
@@ -164,10 +161,7 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
       ),
       body: TabBarView(
         controller: _tabController,
-        children: [
-          _buildCalculatorTab(theme),
-          _buildGuideTab(theme),
-        ],
+        children: [_buildCalculatorTab(theme), _buildGuideTab(theme)],
       ),
     );
   }
@@ -192,8 +186,10 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
               icon: const Icon(Icons.calculate),
               label: Text(
                 context.tr(bn: 'যাকাত হিসাব করুন', en: 'Calculate Zakat'),
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: theme.colorScheme.primary,
@@ -311,10 +307,7 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
           Text(label, style: const TextStyle(fontSize: 13)),
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -446,7 +439,10 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
             const Divider(height: 32),
             _buildInputField(
               controller: _debtsController,
-              label: context.tr(bn: 'ঋণ/দেনা বাদ দিন (৳)', en: 'Deduct Debts (BDT)'),
+              label: context.tr(
+                bn: 'ঋণ/দেনা বাদ দিন (৳)',
+                en: 'Deduct Debts (BDT)',
+              ),
               icon: Icons.remove_circle_outline,
               hint: context.tr(bn: 'যেমন: ১০০০০০', en: 'e.g. 100000'),
               isDeduction: true,
@@ -471,10 +467,15 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
-          prefixIcon: Icon(icon, color: isDeduction ? Colors.red.shade400 : null),
+          prefixIcon: Icon(
+            icon,
+            color: isDeduction ? Colors.red.shade400 : null,
+          ),
           border: const OutlineInputBorder(),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 14,
+          ),
         ),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: [
@@ -494,11 +495,11 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
         gradient: LinearGradient(
           colors: isZakatDue
               ? (theme.brightness == Brightness.dark
-                  ? [Colors.green.shade900, Colors.teal.shade900]
-                  : [Colors.green.shade50, Colors.teal.shade50])
+                    ? [Colors.green.shade900, Colors.teal.shade900]
+                    : [Colors.green.shade50, Colors.teal.shade50])
               : (theme.brightness == Brightness.dark
-                  ? [Colors.grey.shade800, Colors.grey.shade900]
-                  : [Colors.grey.shade100, Colors.grey.shade200]),
+                    ? [Colors.grey.shade800, Colors.grey.shade900]
+                    : [Colors.grey.shade100, Colors.grey.shade200]),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -506,8 +507,8 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
         border: Border.all(
           color: isZakatDue
               ? (theme.brightness == Brightness.dark
-                  ? Colors.green.shade700
-                  : Colors.green.shade300)
+                    ? Colors.green.shade700
+                    : Colors.green.shade300)
               : Colors.grey.shade400,
           width: 2,
         ),
@@ -519,22 +520,25 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
             size: 48,
             color: isZakatDue
                 ? (theme.brightness == Brightness.dark
-                    ? Colors.green.shade300
-                    : Colors.green.shade700)
+                      ? Colors.green.shade300
+                      : Colors.green.shade700)
                 : Colors.grey,
           ),
           const SizedBox(height: 16),
           Text(
             _isNisabMet
-                ? context.tr(bn: 'আপনার উপর যাকাত ফরজ', en: 'Zakat is Due on You')
+                ? context.tr(
+                    bn: 'আপনার উপর যাকাত ফরজ',
+                    en: 'Zakat is Due on You',
+                  )
                 : context.tr(bn: 'যাকাত ফরজ নয়', en: 'Zakat is Not Due'),
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
               color: isZakatDue
                   ? (theme.brightness == Brightness.dark
-                      ? Colors.green.shade200
-                      : Colors.green.shade800)
+                        ? Colors.green.shade200
+                        : Colors.green.shade800)
                   : Colors.grey.shade600,
             ),
           ),
@@ -557,16 +561,22 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
             decoration: BoxDecoration(
               color: isZakatDue
                   ? (theme.brightness == Brightness.dark
-                      ? Colors.green.shade800
-                      : Colors.green.shade100)
+                        ? Colors.green.shade800
+                        : Colors.green.shade100)
                   : Colors.grey.shade300,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
               children: [
                 Text(
-                  context.tr(bn: 'প্রদেয় যাকাত (২.৫%)', en: 'Zakat Due (2.5%)'),
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                  context.tr(
+                    bn: 'প্রদেয় যাকাত (২.৫%)',
+                    en: 'Zakat Due (2.5%)',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -576,8 +586,8 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
                     fontWeight: FontWeight.bold,
                     color: isZakatDue
                         ? (theme.brightness == Brightness.dark
-                            ? Colors.green.shade200
-                            : Colors.green.shade800)
+                              ? Colors.green.shade200
+                              : Colors.green.shade800)
                         : Colors.grey.shade600,
                   ),
                 ),
@@ -618,7 +628,8 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
               children: [
                 Text(
                   'الزكاة',
-                  style: GoogleFonts.amiri(
+                  style: TextStyle(
+                    fontFamily: 'Amiri',
                     fontSize: 36,
                     fontWeight: FontWeight.w600,
                     color: theme.brightness == Brightness.dark
@@ -665,7 +676,8 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
                   zakatGuide.keyVerse!,
                   textAlign: TextAlign.center,
                   textDirection: TextDirection.rtl,
-                  style: GoogleFonts.amiri(
+                  style: TextStyle(
+                    fontFamily: 'Amiri',
                     fontSize: 22,
                     height: 1.8,
                     color: theme.brightness == Brightness.dark
@@ -713,13 +725,18 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
             title: context.tr(bn: 'শর্তসমূহ', en: 'Conditions'),
             icon: Icons.checklist,
             color: Colors.blue.shade700,
-            children: zakatGuide.getConditions(locale).asMap().entries.map((entry) {
+            children: zakatGuide.getConditions(locale).asMap().entries.map((
+              entry,
+            ) {
               return WorshipListItem(text: entry.value, number: entry.key + 1);
             }).toList(),
           ),
 
           CollapsibleSection(
-            title: context.tr(bn: 'যারা যাকাত পাবে না', en: 'Who Cannot Receive Zakat'),
+            title: context.tr(
+              bn: 'যারা যাকাত পাবে না',
+              en: 'Who Cannot Receive Zakat',
+            ),
             icon: Icons.block,
             color: Colors.red.shade700,
             children: _localizedIneligibleRecipients(context).map((item) {
@@ -892,14 +909,16 @@ class _ZakatCalculatorScreenState extends State<ZakatCalculatorScreen>
                                 context.isEnglish
                                     ? recipient['en']!
                                     : recipient['bn']!,
-                                style:
-                                    const TextStyle(fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   '(${recipient['arabic']})',
-                                  style: GoogleFonts.amiri(
+                                  style: TextStyle(
+                                    fontFamily: 'Amiri',
                                     fontSize: 14,
                                     color: theme.brightness == Brightness.dark
                                         ? Colors.amber.shade200

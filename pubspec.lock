@@ -605,14 +605,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.7.0"
-  google_fonts:
-    dependency: "direct main"
-    description:
-      name: google_fonts
-      sha256: ba03d03bcaa2f6cb7bd920e3b5027181db75ab524f8891c8bc3aa603885b8055
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.3.3"
   hijri_calendar:
     dependency: "direct main"
     description:
@@ -742,7 +734,7 @@ packages:
     source: hosted
     version: "2.0.0"
   msix:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       name: msix
       sha256: edde648a8133bf301883c869d19d127049683037c65ff64173ba526ac7a8af2f

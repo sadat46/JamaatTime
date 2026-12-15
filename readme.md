@@ -22,7 +22,7 @@
 
 ## 🔔 Active Initiatives
 
-- **Notification Broadcast System** — Android-only FCM broadcast (manual + auto on jamaat change). See [`NOTIFICATION_BROADCAST_PLAN.md`](NOTIFICATION_BROADCAST_PLAN.md).
+- **Notification Broadcast System** — Android-only FCM broadcast (manual + auto on jamaat change). See [`NOTIFICATION_BROADCAST_PLAN.md`](docs/plans/NOTIFICATION_BROADCAST_PLAN.md).
 
 ---
 

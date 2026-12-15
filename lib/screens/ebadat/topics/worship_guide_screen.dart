@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/locale_text.dart';
 import '../../../models/worship_guide_model.dart';
@@ -10,10 +9,7 @@ import '../../../widgets/ebadat/worship_step_card.dart';
 class WorshipGuideScreen extends StatefulWidget {
   final WorshipGuideModel guide;
 
-  const WorshipGuideScreen({
-    super.key,
-    required this.guide,
-  });
+  const WorshipGuideScreen({super.key, required this.guide});
 
   @override
   State<WorshipGuideScreen> createState() => _WorshipGuideScreenState();
@@ -51,19 +47,13 @@ class _WorshipGuideScreenState extends State<WorshipGuideScreen> {
         }
       }
 
-      await Share.share(
-        buffer.toString(),
-        subject: guide.getTitle(locale),
-      );
+      await Share.share(buffer.toString(), subject: guide.getTitle(locale));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            context.tr(
-              bn: 'শেয়ার করতে সমস্যা হয়েছে',
-              en: 'Failed to share',
-            ),
+            context.tr(bn: 'শেয়ার করতে সমস্যা হয়েছে', en: 'Failed to share'),
           ),
           backgroundColor: Colors.red,
         ),
@@ -87,10 +77,7 @@ class _WorshipGuideScreenState extends State<WorshipGuideScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            context.tr(
-              bn: 'ক্লিপবোর্ডে কপি হয়েছে',
-              en: 'Copied to clipboard',
-            ),
+            context.tr(bn: 'ক্লিপবোর্ডে কপি হয়েছে', en: 'Copied to clipboard'),
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -100,10 +87,7 @@ class _WorshipGuideScreenState extends State<WorshipGuideScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            context.tr(
-              bn: 'কপি করতে সমস্যা হয়েছে',
-              en: 'Failed to copy',
-            ),
+            context.tr(bn: 'কপি করতে সমস্যা হয়েছে', en: 'Failed to copy'),
           ),
           backgroundColor: Colors.red,
         ),
@@ -184,7 +168,8 @@ class _WorshipGuideScreenState extends State<WorshipGuideScreen> {
         if (guide.titleArabic != null) ...[
           Text(
             guide.titleArabic!,
-            style: GoogleFonts.amiri(
+            style: TextStyle(
+              fontFamily: 'Amiri',
               fontSize: 32,
               fontWeight: FontWeight.w600,
               color: theme.brightness == Brightness.dark
@@ -242,7 +227,8 @@ class _WorshipGuideScreenState extends State<WorshipGuideScreen> {
             guide.keyVerse!,
             textAlign: TextAlign.center,
             textDirection: TextDirection.rtl,
-            style: GoogleFonts.amiri(
+            style: TextStyle(
+              fontFamily: 'Amiri',
               fontSize: 24,
               fontWeight: FontWeight.w500,
               height: 1.8,

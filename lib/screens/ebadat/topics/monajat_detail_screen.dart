@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:jamaat_time/l10n/app_localizations.dart';
 
 import '../../../models/monajat_model.dart';
@@ -15,10 +14,7 @@ import '../../../models/monajat_model.dart';
 class MonajatDetailScreen extends StatelessWidget {
   final MonajatModel monajat;
 
-  const MonajatDetailScreen({
-    super.key,
-    required this.monajat,
-  });
+  const MonajatDetailScreen({super.key, required this.monajat});
 
   @override
   Widget build(BuildContext context) {
@@ -149,10 +145,7 @@ class MonajatDetailScreen extends StatelessWidget {
                   const Color(0xFF004D40).withValues(alpha: 0.3),
                   const Color(0xFF00695C).withValues(alpha: 0.2),
                 ]
-              : [
-                  const Color(0xFFE0F2F1),
-                  const Color(0xFFB2DFDB),
-                ],
+              : [const Color(0xFFE0F2F1), const Color(0xFFB2DFDB)],
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
@@ -173,7 +166,8 @@ class MonajatDetailScreen extends StatelessWidget {
         monajat.arabic,
         textAlign: TextAlign.center,
         textDirection: TextDirection.rtl,
-        style: GoogleFonts.amiri(
+        style: TextStyle(
+          fontFamily: 'Amiri',
           fontSize: 32, // Large font for readability
           fontWeight: FontWeight.w600,
           height: 2.2, // Generous line spacing
@@ -258,9 +252,7 @@ class MonajatDetailScreen extends StatelessWidget {
         color: isDark ? Colors.grey[850] : Colors.grey[100],
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isDark
-              ? Colors.grey[700]!
-              : Colors.grey[300]!,
+          color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
         ),
       ),
       child: Column(
@@ -338,18 +330,13 @@ class MonajatDetailScreen extends StatelessWidget {
       icon: const Icon(Icons.copy_all, size: 20),
       label: Text(
         strings.ebadat_monajatCopyButton,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-        ),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       style: ElevatedButton.styleFrom(
         backgroundColor: isDark ? const Color(0xFF00695C) : Colors.teal,
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(vertical: 16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         elevation: 2,
       ),
     );
@@ -361,7 +348,8 @@ class MonajatDetailScreen extends StatelessWidget {
     final strings = AppLocalizations.of(context);
 
     try {
-      final copyText = '''
+      final copyText =
+          '''
 ${monajat.getTitle(locale)}
 
 ${monajat.arabic}

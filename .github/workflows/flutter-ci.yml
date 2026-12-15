@@ -1,0 +1,29 @@
+name: flutter-ci
+
+on:
+  pull_request:
+    paths-ignore:
+      - 'functions/**'
+      - 'docs/**'
+      - '**.md'
+  push:
+    branches: [main, feat/qibla-finder]
+    paths-ignore:
+      - 'functions/**'
+      - 'docs/**'
+      - '**.md'
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Infos are style hints; warnings and errors fail the build.
+      - run: flutter analyze --no-fatal-infos lib/ test/
+      - run: flutter test
