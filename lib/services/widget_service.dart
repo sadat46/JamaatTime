@@ -8,6 +8,7 @@ import '../core/app_text.dart';
 import '../core/crash_reporting.dart';
 import '../core/intl_bootstrap.dart';
 import '../core/locale_prefs.dart';
+import '../core/timezone_bootstrap.dart';
 import '../models/jamaat_location.dart';
 import '../models/location_config.dart';
 import '../models/prayer_location.dart';
@@ -58,7 +59,11 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final locale = LocalePrefs.toLocale(LocalePrefs.readFromPrefs(prefs));
-    final prayerLocation = PrayerLocation.readFromPrefs(prefs);
+    final prayerLocation = await PrayerLocation.migrateUnsetZone(
+      prefs,
+      PrayerLocation.readFromPrefs(prefs),
+      resolveDeviceTimeZone,
+    );
     final jamaatLocation =
         JamaatLocation.readFromPrefs(prefs) ?? JamaatLocation.empty;
 
@@ -82,9 +87,7 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
     final calcService = PrayerTimeEngine.instance;
     final params = calcService.getCalculationParametersForConfig(config);
 
-    if (config.country == Country.bangladesh) {
-      params.madhab = madhabStr == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-    }
+    params.madhab = madhabStr == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
 
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -96,7 +99,10 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
           PrayerTimes(
             coordinates: coords,
             date: today.add(Duration(days: day)),
-            calculationParameters: params,
+            calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+              params,
+              today.add(Duration(days: day)),
+            ),
             precision: true,
           ),
         ),

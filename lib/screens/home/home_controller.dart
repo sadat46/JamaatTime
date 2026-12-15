@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/app_locale_controller.dart';
 import '../../core/constants.dart';
+import '../../core/timezone_bootstrap.dart';
 import '../../features/notice_board/data/notice_model.dart';
 import '../../features/notice_board/data/notice_read_state_service.dart';
 import '../../features/notice_board/data/notice_repository.dart';
@@ -187,6 +188,7 @@ class HomeController extends ChangeNotifier {
   String? get jamaatError => _jamaatError;
   DateTime? get lastJamaatUpdate => _lastJamaatUpdate;
   DateTime get selectedDate => _selectedDate;
+
   /// Jamaat-side city selection (the home-screen mosque dropdown). Prayer
   /// location is independent and read from `_prayerLocation`.
   String? get selectedCity => _jamaatLocation.city;
@@ -332,7 +334,10 @@ class HomeController extends ChangeNotifier {
     _prayerTimes = PrayerTimes(
       coordinates: coords,
       date: _selectedDate,
-      calculationParameters: params,
+      calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+        params,
+        _selectedDate,
+      ),
       precision: true,
     );
     _computePrayerTableData();
@@ -355,8 +360,10 @@ class HomeController extends ChangeNotifier {
 
     if (prayerLocation != null) {
       locationConfig = prayerLocation.toLocationConfig();
-      coordinates =
-          Coordinates(prayerLocation.latitude, prayerLocation.longitude);
+      coordinates = Coordinates(
+        prayerLocation.latitude,
+        prayerLocation.longitude,
+      );
       currentPlaceName = prayerLocation.locationName;
     }
 
@@ -397,9 +404,7 @@ class HomeController extends ChangeNotifier {
       _params = PrayerTimeEngine.instance.getCalculationParametersForConfig(
         config,
       );
-      if (config.country == Country.bangladesh) {
-        _params!.madhab = _madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-      }
+      _params!.madhab = _madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
     } else {
       _params = null;
     }
@@ -658,8 +663,9 @@ class HomeController extends ChangeNotifier {
     if (showLoading) _notify();
 
     try {
-      final todayTimes =
-          await _localJamaatService.getEffectiveTimesForDate(_selectedDate);
+      final todayTimes = await _localJamaatService.getEffectiveTimesForDate(
+        _selectedDate,
+      );
       if (_isDisposed) return;
 
       if (todayTimes == null) {
@@ -680,9 +686,9 @@ class HomeController extends ChangeNotifier {
       // CSV/settings page".
       final maghribJamaatTime = PrayerAuxCalculator.instance
           .calculateMaghribJamaatTime(
-        maghribPrayerTime: _times['Maghrib'],
-        selectedCity: _jamaatLocation.city,
-      );
+            maghribPrayerTime: _times['Maghrib'],
+            selectedCity: _jamaatLocation.city,
+          );
       if (maghribJamaatTime != '-') {
         completeJamaatTimes['maghrib'] = maghribJamaatTime;
       }
@@ -702,8 +708,9 @@ class HomeController extends ChangeNotifier {
 
       // Prefetch tomorrow so reminders cover the day rollover window.
       final tomorrow = _selectedDate.add(const Duration(days: 1));
-      final tomorrowTimes =
-          await _localJamaatService.getEffectiveTimesForDate(tomorrow);
+      final tomorrowTimes = await _localJamaatService.getEffectiveTimesForDate(
+        tomorrow,
+      );
       if (_isDisposed) return;
       Map<String, dynamic>? tomorrowJamaat;
       if (tomorrowTimes != null) {
@@ -711,9 +718,9 @@ class HomeController extends ChangeNotifier {
         final tomorrowMaghribPrayer = _computeTomorrowPrayerTimes()?['Maghrib'];
         final tomorrowMaghribJamaat = PrayerAuxCalculator.instance
             .calculateMaghribJamaatTime(
-          maghribPrayerTime: tomorrowMaghribPrayer,
-          selectedCity: _jamaatLocation.city,
-        );
+              maghribPrayerTime: tomorrowMaghribPrayer,
+              selectedCity: _jamaatLocation.city,
+            );
         if (tomorrowMaghribJamaat != '-') {
           tomorrowJamaat['maghrib'] = tomorrowMaghribJamaat;
         }
@@ -765,6 +772,8 @@ class HomeController extends ChangeNotifier {
         position.longitude,
       );
       if (_isDisposed) return null;
+      final deviceZone = await resolveDeviceTimeZone();
+      if (_isDisposed) return null;
       final country = _locationConfigService.detectCountryFromCoordinates(
         position.latitude,
         position.longitude,
@@ -782,6 +791,7 @@ class HomeController extends ChangeNotifier {
                 place ?? 'Current Location',
                 position.latitude,
                 position.longitude,
+                timezone: deviceZone,
               );
       } else if (country == Country.bangladesh) {
         // Bangladesh GPS uses the Bangladesh prayer calc method/timezone but
@@ -790,8 +800,7 @@ class HomeController extends ChangeNotifier {
           cityName: place ?? 'Current Location',
           country: Country.bangladesh,
           timezone: 'Asia/Dhaka',
-          calculationMethodType:
-              PrayerCalculationMethodType.muslimWorldLeague,
+          calculationMethodType: PrayerCalculationMethodType.muslimWorldLeague,
           latitude: position.latitude,
           longitude: position.longitude,
         );
@@ -800,6 +809,7 @@ class HomeController extends ChangeNotifier {
           place ?? 'Current Location',
           position.latitude,
           position.longitude,
+          timezone: deviceZone,
         );
       }
 
@@ -809,12 +819,10 @@ class HomeController extends ChangeNotifier {
       _params = PrayerTimeEngine.instance.getCalculationParametersForConfig(
         newConfig,
       );
-      if (newConfig.country == Country.bangladesh) {
-        final madhab = await _settingsService.getMadhab();
-        if (_isDisposed) return null;
-        _madhab = madhab;
-        _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-      }
+      final madhab = await _settingsService.getMadhab();
+      if (_isDisposed) return null;
+      _madhab = madhab;
+      _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
 
       // Persist prayer location only — never touches Jamaat state.
       _prayerLocation = PrayerLocation(
@@ -1003,13 +1011,15 @@ class HomeController extends ChangeNotifier {
       // No prayer location set yet — nothing to compute. UI shows empty state.
       return;
     }
-    final coords =
-        _coords ?? Coordinates(config.latitude, config.longitude);
+    final coords = _coords ?? Coordinates(config.latitude, config.longitude);
 
     _prayerTimes = PrayerTimes(
       coordinates: coords,
       date: _selectedDate,
-      calculationParameters: _params!,
+      calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+        _params!,
+        _selectedDate,
+      ),
       precision: true,
     );
     _times = PrayerTimeEngine.instance.createPrayerTimesMap(_prayerTimes!);
@@ -1106,9 +1116,7 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> _loadMadhab() async {
-    if (_locationConfig == null ||
-        _locationConfig!.country != Country.bangladesh ||
-        _params == null) {
+    if (_locationConfig == null || _params == null) {
       return;
     }
 
@@ -1116,10 +1124,14 @@ class HomeController extends ChangeNotifier {
     if (_isDisposed) return;
     _madhab = madhab;
     _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-    if (madhab == 'hanafi') {
-      _params!.adjustments = Map.from(AppConstants.defaultAdjustments);
-    } else {
-      _params!.adjustments = {'asr': 0, 'isha': 2};
+    // The minute offsets are tuned for Bangladesh; elsewhere only the Asr
+    // shadow rule follows the madhab.
+    if (_locationConfig!.country == Country.bangladesh) {
+      if (madhab == 'hanafi') {
+        _params!.adjustments = Map.from(AppConstants.defaultAdjustments);
+      } else {
+        _params!.adjustments = {'asr': 0, 'isha': 2};
+      }
     }
     updatePrayerTimes();
   }
@@ -1165,7 +1177,11 @@ class HomeController extends ChangeNotifier {
             PrayerTimes(
               coordinates: coords,
               date: _selectedDate.add(Duration(days: day)),
-              calculationParameters: _params!,
+              calculationParameters: PrayerTimeEngine.instance
+                  .parametersForDate(
+                    _params!,
+                    _selectedDate.add(Duration(days: day)),
+                  ),
               precision: true,
             ),
           ),
@@ -1185,7 +1201,10 @@ class HomeController extends ChangeNotifier {
       final tomorrowPrayer = PrayerTimes(
         coordinates: coords,
         date: tomorrow,
-        calculationParameters: _params!,
+        calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+          _params!,
+          tomorrow,
+        ),
         precision: true,
       );
       return PrayerTimeEngine.instance.createPrayerTimesMap(tomorrowPrayer);
@@ -1345,8 +1364,7 @@ class HomeController extends ChangeNotifier {
       };
 
       var jamaatStr = '-';
-      if (name == 'Maghrib' &&
-          _jamaatLocation.source != JamaatSource.none) {
+      if (name == 'Maghrib' && _jamaatLocation.source != JamaatSource.none) {
         jamaatStr = PrayerAuxCalculator.instance.calculateMaghribJamaatTime(
           maghribPrayerTime: _times['Maghrib'],
           selectedCity: _jamaatLocation.city,

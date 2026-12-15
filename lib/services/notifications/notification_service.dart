@@ -101,7 +101,9 @@ class NotificationService {
   }
 
   String _getTimezone() {
-    return _currentLocationConfig?.timezone ?? 'Asia/Dhaka';
+    // Before a location is set, the phone's own zone (resolveDeviceTimeZone
+    // sets tz.local) is the best guess; it used to be hardcoded Dhaka.
+    return _currentLocationConfig?.timezone ?? tz.local.name;
   }
 
   tz.Location _getLocation() {
@@ -240,7 +242,7 @@ class NotificationService {
     ensureTimeZonesInitialized();
     return PrayerEndReminderScheduler.calculateNotificationTimes(
       prayerTimes,
-      location: tz.getLocation('Asia/Dhaka'),
+      location: _getLocation(),
     );
   }
 

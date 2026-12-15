@@ -91,7 +91,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
   final PrayerAuxCalculator _jamaatTimeUtility = PrayerAuxCalculator.instance;
   final LocationConfigService _locationConfigService = LocationConfigService();
   final SettingsService _settingsService = SettingsService();
-  final ScreenshotController _shareScreenshotController = ScreenshotController();
+  final ScreenshotController _shareScreenshotController =
+      ScreenshotController();
 
   late DateTime _focusedDay;
   late DateTime _selectedDay;
@@ -180,7 +181,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final prayerTimes = PrayerTimes(
         coordinates: coords,
         date: normalizedDay,
-        calculationParameters: params,
+        calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+          params,
+          normalizedDay,
+        ),
         precision: true,
       );
       final prayerMap = _prayerCalculationService.createPrayerTimesMap(
@@ -224,8 +228,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
           }
           break;
         case JamaatSource.local:
-          final localTimes =
-              await _localJamaatService.getEffectiveTimesForDate(normalizedDay);
+          final localTimes = await _localJamaatService.getEffectiveTimesForDate(
+            normalizedDay,
+          );
           if (localTimes != null) {
             jamaatMap = localTimes.toJamaatMap();
             // No mosque city for Local mode → calculator uses the default
@@ -283,10 +288,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       activeConfig,
     );
 
-    if (activeConfig.country == Country.bangladesh) {
-      final madhab = await _settingsService.getMadhab();
-      params.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-    }
+    final madhab = await _settingsService.getMadhab();
+    params.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
 
     _locationConfigService.setCurrentConfig(activeConfig);
     _locationConfig = activeConfig;
