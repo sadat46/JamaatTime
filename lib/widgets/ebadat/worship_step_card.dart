@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:jamaat_time/l10n/app_localizations.dart';
 
 import '../../models/worship_guide_model.dart';
@@ -40,9 +39,7 @@ class WorshipStepCard extends StatelessWidget {
     return Card(
       elevation: 2,
       margin: const EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -139,7 +136,8 @@ class WorshipStepCard extends StatelessWidget {
                     step.arabicText!,
                     textAlign: TextAlign.center,
                     textDirection: TextDirection.rtl,
-                    style: GoogleFonts.amiri(
+                    style: TextStyle(
+                      fontFamily: 'Amiri',
                       fontSize: 22,
                       fontWeight: FontWeight.w500,
                       height: 1.8,
@@ -309,11 +307,7 @@ class WorshipSectionHeader extends StatelessWidget {
               color: displayColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: displayColor,
-            ),
+            child: Icon(icon, size: 20, color: displayColor),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -449,11 +443,7 @@ class _CollapsibleSectionState extends State<CollapsibleSection> {
                     color: displayColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(
-                    widget.icon,
-                    size: 20,
-                    color: displayColor,
-                  ),
+                  child: Icon(widget.icon, size: 20, color: displayColor),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -476,8 +466,9 @@ class _CollapsibleSectionState extends State<CollapsibleSection> {
         ),
         AnimatedCrossFade(
           duration: const Duration(milliseconds: 200),
-          crossFadeState:
-              _isExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          crossFadeState: _isExpanded
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
           firstChild: const SizedBox.shrink(),
           secondChild: Padding(
             padding: const EdgeInsets.only(left: 8, bottom: 16),
