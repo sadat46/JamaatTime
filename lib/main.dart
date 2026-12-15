@@ -37,6 +37,7 @@ void main() async {
 
   unawaited(firebaseReady);
   installCrashHandlers();
+  unawaited(resolveDeviceTimeZone());
 
   // Register the widget interaction callback. Native boundary alarms also route
   // through HomeWidget's background receiver.

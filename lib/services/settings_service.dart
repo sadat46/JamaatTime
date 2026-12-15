@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import '../core/locale_prefs.dart';
+import '../core/timezone_bootstrap.dart';
 import '../models/jamaat_location.dart';
 import '../models/prayer_location.dart';
 
@@ -350,7 +351,11 @@ class SettingsService {
 
   Future<PrayerLocation?> getPrayerLocation() async {
     final prefs = await _prefs;
-    return PrayerLocation.readFromPrefs(prefs);
+    return PrayerLocation.migrateUnsetZone(
+      prefs,
+      PrayerLocation.readFromPrefs(prefs),
+      resolveDeviceTimeZone,
+    );
   }
 
   Future<void> setPrayerLocation(PrayerLocation location) async {

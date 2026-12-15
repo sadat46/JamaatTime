@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme_tokens.dart';
 import '../core/constants.dart';
 import '../core/locale_text.dart';
+import '../core/timezone_bootstrap.dart';
 import '../models/jamaat_location.dart';
 import '../models/location_config.dart';
 import '../models/prayer_location.dart';
@@ -99,6 +100,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         position.longitude,
       );
       if (!mounted) return;
+      final deviceZone = await resolveDeviceTimeZone();
+      if (!mounted) return;
       final country = _locationConfigService.detectCountryFromCoordinates(
         position.latitude,
         position.longitude,
@@ -116,6 +119,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 place ?? 'Current Location',
                 position.latitude,
                 position.longitude,
+                timezone: deviceZone,
               );
       } else if (country == Country.bangladesh) {
         config = LocationConfig(
@@ -131,6 +135,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
           place ?? 'Current Location',
           position.latitude,
           position.longitude,
+          timezone: deviceZone,
         );
       }
 
@@ -155,7 +160,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       // right place instead of a generic "try again".
       final serviceEnabled = await _locationService.isLocationServiceEnabled();
       if (!mounted) return;
-      final isPermission = error.toString().toLowerCase().contains('permission');
+      final isPermission = error.toString().toLowerCase().contains(
+        'permission',
+      );
       setState(() {
         if (!serviceEnabled) {
           _gpsStatus = _GpsStatus.serviceOff;
@@ -211,11 +218,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 16),
-              Icon(
-                Icons.mosque,
-                size: 64,
-                color: AppColors.primaryGreen,
-              ),
+              Icon(Icons.mosque, size: 64, color: AppColors.primaryGreen),
               const SizedBox(height: 16),
               Text(
                 context.tr(
@@ -224,8 +227,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 ),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -321,7 +324,10 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             ),
             const SizedBox(width: 12),
             Text(
-              context.tr(bn: 'অবস্থান শনাক্ত হচ্ছে...', en: 'Detecting location...'),
+              context.tr(
+                bn: 'অবস্থান শনাক্ত হচ্ছে...',
+                en: 'Detecting location...',
+              ),
             ),
           ],
         );
@@ -356,9 +362,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             OutlinedButton.icon(
               onPressed: () => _locationService.openLocationSettings(),
               icon: const Icon(Icons.settings),
-              label: Text(
-                context.tr(bn: 'সেটিংস খুলুন', en: 'Open Settings'),
-              ),
+              label: Text(context.tr(bn: 'সেটিংস খুলুন', en: 'Open Settings')),
             ),
           ],
         );
@@ -400,10 +404,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
           const SizedBox(height: 8),
           Text(
             context.tr(
-              bn: 'আপনার এলাকার সঠিক নামাজের সময় গণনা করতে ডিভাইসের লোকেশন '
+              bn:
+                  'আপনার এলাকার সঠিক নামাজের সময় গণনা করতে ডিভাইসের লোকেশন '
                   'চালু করা প্রয়োজন। আপনার অবস্থান শুধু এই ডিভাইসেই নামাজের সময় '
                   'গণনায় ব্যবহৃত হয় — কখনো শেয়ার বা সার্ভারে সংরক্ষণ করা হয় না।',
-              en: 'Turning on your device location lets us calculate accurate '
+              en:
+                  'Turning on your device location lets us calculate accurate '
                   'prayer times for where you are. Your location is used only '
                   'on this device for prayer-time calculation — it is never '
                   'shared or stored on our servers.',
@@ -417,10 +423,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
           const SizedBox(height: 10),
           Text(
             context.tr(
-              bn: 'করণীয়:\n১. নিচের বোতামে চাপ দিন\n'
+              bn:
+                  'করণীয়:\n১. নিচের বোতামে চাপ দিন\n'
                   '২. লোকেশন / অবস্থান চালু করুন\n'
                   '৩. এই স্ক্রিনে ফিরে এসে “আবার চেষ্টা করুন” চাপুন',
-              en: 'Steps:\n1. Tap the button below\n'
+              en:
+                  'Steps:\n1. Tap the button below\n'
                   '2. Turn on Location\n'
                   '3. Come back here and tap “Try Again”',
             ),
@@ -449,9 +457,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
           OutlinedButton.icon(
             onPressed: _enableLocation,
             icon: const Icon(Icons.refresh, size: 18),
-            label: Text(
-              context.tr(bn: 'আবার চেষ্টা করুন', en: 'Try Again'),
-            ),
+            label: Text(context.tr(bn: 'আবার চেষ্টা করুন', en: 'Try Again')),
           ),
         ],
       ),
@@ -474,8 +480,10 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             isExpanded: true,
             decoration: InputDecoration(
               border: const OutlineInputBorder(),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
               hintText: context.tr(
                 bn: 'মসজিদ নির্বাচন করুন',
                 en: 'Select Mosque',
@@ -495,10 +503,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       stepNumber: '3',
       title: context.tr(bn: 'সময়মতো রিমাইন্ডার', en: 'On-time Reminders'),
       description: context.tr(
-        bn: 'জামাতের ১০ মিনিট আগের রিমাইন্ডার ঠিক সময়ে পেতে "অ্যালার্ম ও '
+        bn:
+            'জামাতের ১০ মিনিট আগের রিমাইন্ডার ঠিক সময়ে পেতে "অ্যালার্ম ও '
             'রিমাইন্ডার" অনুমতি দিন। পরের স্ক্রিনে JamaatTime-এর পাশের '
             'সুইচটি চালু করে এই স্ক্রিনে ফিরে আসুন।',
-        en: 'Allow "Alarms & reminders" so the reminder 10 minutes before '
+        en:
+            'Allow "Alarms & reminders" so the reminder 10 minutes before '
             'jamaat arrives on time. On the next screen, turn on the switch '
             'for JamaatTime and come back here.',
       ),
@@ -524,18 +534,18 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 OutlinedButton.icon(
                   onPressed: _allowExactAlarms,
                   icon: const Icon(Icons.alarm_on),
-                  label: Text(
-                    context.tr(bn: 'অনুমতি দিন', en: 'Allow'),
-                  ),
+                  label: Text(context.tr(bn: 'অনুমতি দিন', en: 'Allow')),
                 ),
                 _NoticeBox(
                   icon: Icons.info_outline,
                   color: Colors.orange,
                   text: context.tr(
-                    bn: 'অনুমতি না দিলে ফোন রিমাইন্ডার কয়েক মিনিট পিছিয়ে দিতে '
+                    bn:
+                        'অনুমতি না দিলে ফোন রিমাইন্ডার কয়েক মিনিট পিছিয়ে দিতে '
                         'পারে, তাই জামাত শুরু হওয়ার পরে নোটিফিকেশন আসতে পারে। '
                         'পরে সেটিংস থেকেও চালু করা যাবে।',
-                    en: 'Without it the phone can delay reminders by several '
+                    en:
+                        'Without it the phone can delay reminders by several '
                         'minutes, so they may arrive after the jamaat has '
                         'started. You can also turn it on later in Settings.',
                   ),
@@ -555,9 +565,11 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         icon: Icons.info_outline,
         color: Colors.orange,
         text: context.tr(
-          bn: 'কোনো মসজিদ নির্বাচন না করলে আপনি কোনো জামাতের সময় দেখতে পাবেন '
+          bn:
+              'কোনো মসজিদ নির্বাচন না করলে আপনি কোনো জামাতের সময় দেখতে পাবেন '
               'না এবং জামাত সম্পর্কিত কোনো নোটিফিকেশনও পাবেন না।',
-          en: 'If no mosque is selected, you will not see any Jamaat times '
+          en:
+              'If no mosque is selected, you will not see any Jamaat times '
               'and will not receive any Jamaat-related notifications.',
         ),
       );
@@ -567,11 +579,13 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         icon: Icons.warning_amber_rounded,
         color: Colors.deepOrange,
         text: context.tr(
-          bn: 'লোকাল মসজিদের জন্য একটি ডিফল্ট (নমুনা) জামাত সময় সংরক্ষণ করা হয়, '
+          bn:
+              'লোকাল মসজিদের জন্য একটি ডিফল্ট (নমুনা) জামাত সময় সংরক্ষণ করা হয়, '
               'যা আপনার মসজিদের প্রকৃত সময় নয়। সঠিক সময় ও নোটিফিকেশন পেতে '
               'সেটিংস → লোকাল জামাত সময় থেকে আপনার মসজিদের সঠিক সময় দিয়ে এটি '
               'সম্পাদনা করুন।',
-          en: 'A default (sample) Jamaat schedule is stored for Local Mosque — '
+          en:
+              'A default (sample) Jamaat schedule is stored for Local Mosque — '
               'these are not your mosque\'s real times. To get accurate times '
               'and notifications, edit them with your mosque\'s actual schedule '
               'in Settings → Local Mosque Times.',

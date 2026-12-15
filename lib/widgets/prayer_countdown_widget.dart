@@ -318,7 +318,10 @@ class _PrayerCountdownWidgetState extends State<PrayerCountdownWidget> {
     final tomorrowPrayerTimes = PrayerTimes(
       coordinates: coordinates,
       date: tomorrow,
-      calculationParameters: params,
+      calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+        params,
+        tomorrow,
+      ),
       precision: true,
     );
     _cachedTomorrowFajrDay = tomorrow;

@@ -59,8 +59,10 @@ class JamaatReminderScheduler {
     try {
       location = _locationResolver();
     } catch (e) {
-      print('JT_NOTIFY jamaat_reminder location_resolve_failed $e — fallback=Asia/Dhaka');
-      location = tz.getLocation('Asia/Dhaka');
+      print(
+        'JT_NOTIFY jamaat_reminder location_resolve_failed $e — fallback=${tz.local.name}',
+      );
+      location = tz.local;
     }
 
     final strings = AppText.of(locale);

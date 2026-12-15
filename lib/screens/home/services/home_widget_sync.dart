@@ -55,7 +55,10 @@ class HomeWidgetSync {
           PrayerTimes(
             coordinates: resolvedCoords,
             date: todayOnly.add(Duration(days: day)),
-            calculationParameters: calculationParameters,
+            calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+              calculationParameters,
+              todayOnly.add(Duration(days: day)),
+            ),
             precision: true,
           ),
         ),
