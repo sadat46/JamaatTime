@@ -23,6 +23,7 @@ import 'services/widget_service.dart';
 import 'services/settings_service.dart';
 import 'core/app_locale_controller.dart';
 import 'core/app_theme_tokens.dart';
+import 'core/crash_reporting.dart';
 import 'core/firebase_bootstrap.dart';
 import 'core/timezone_bootstrap.dart';
 import 'themes/green_theme.dart';
@@ -35,6 +36,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   unawaited(firebaseReady);
+  installCrashHandlers();
 
   // Register the widget interaction callback. Native boundary alarms also route
   // through HomeWidget's background receiver.
@@ -59,20 +61,23 @@ Future<void> _runPostFirstFrameBootstrap() async {
         BookmarkService().initialize();
       });
     }
-  } catch (_) {
+  } catch (e, st) {
     // Continue without bookmark warmup if Firebase auth is unavailable.
+    unawaited(reportNonFatal(e, st, reason: 'startup: bookmark warmup'));
   }
 
   try {
     await SettingsService().migrateNotificationSoundDefaultsToCustom2();
-  } catch (_) {
+  } catch (e, st) {
     // Continue with the app even if migration fails.
+    unawaited(reportNonFatal(e, st, reason: 'startup: sound migration'));
   }
 
   try {
     await NotificationService().initialize(null);
-  } catch (_) {
+  } catch (e, st) {
     // Continue with the app even if notification service fails to initialize.
+    unawaited(reportNonFatal(e, st, reason: 'startup: notification init'));
   }
 
   try {
@@ -82,8 +87,9 @@ Future<void> _runPostFirstFrameBootstrap() async {
         locale: AppLocaleController.instance.current.languageCode,
       );
     }
-  } catch (_) {
+  } catch (e, st) {
     // Continue startup even if FCM fails; local jamaat reminders still work.
+    unawaited(reportNonFatal(e, st, reason: 'startup: fcm init'));
   }
 }
 
@@ -194,10 +200,7 @@ class _MainScaffoldState extends State<MainScaffold> {
   }
 
   Widget _navIcon(int index, IconData icon) {
-    return _navIconSlot(
-      index,
-      (color) => Icon(icon, size: 24, color: color),
-    );
+    return _navIconSlot(index, (color) => Icon(icon, size: 24, color: color));
   }
 
   /// Icon slot for tabs whose glyph is drawn rather than taken from the Material

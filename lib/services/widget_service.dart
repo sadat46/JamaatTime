@@ -5,6 +5,7 @@ import 'package:adhan_dart/adhan_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import '../core/app_text.dart';
+import '../core/crash_reporting.dart';
 import '../core/intl_bootstrap.dart';
 import '../core/locale_prefs.dart';
 import '../models/jamaat_location.dart';
@@ -168,6 +169,7 @@ Future<void> performBackgroundRearm({required bool allowNetwork}) async {
     // Background callback errors are non-fatal but must be visible in logcat
     // so we can diagnose stale-widget reports.
     debugPrint('widget bgcb error: $e\n$st');
+    await reportNonFatal(e, st, reason: 'background: widget callback');
   }
 }
 
@@ -190,6 +192,7 @@ Future<void> _rearmFromBackground({
   notifications.setJamaatLocation(jamaatLocation);
 
   var notified = false;
+  var notifyThrew = false;
   try {
     // Headless: no Activity exists here, and the standard init path's
     // permission prompt NPEs natively — which used to leave the service
@@ -211,6 +214,8 @@ Future<void> _rearmFromBackground({
     );
   } catch (e, st) {
     debugPrint('JT_NOTIFY bgcb notification rearm failed: $e\n$st');
+    notifyThrew = true;
+    await reportNonFatal(e, st, reason: 'background: notification re-arm');
   }
 
   var vibrated = false;
@@ -229,6 +234,16 @@ Future<void> _rearmFromBackground({
     'days=${dailyPrayerTimes.length} '
     'jamaat_days=${dailyJamaatTimes.where((d) => d != null).length}',
   );
+
+  // The vibration step fails by design on home_widget's engine, so only a
+  // notification failure is worth a report.
+  if (!notified && !notifyThrew) {
+    await reportNonFatal(
+      ReportedFailure('scheduleAllNotifications returned false'),
+      StackTrace.current,
+      reason: 'background: notification re-arm',
+    );
+  }
 
   try {
     final now = DateTime.now();
@@ -625,6 +640,7 @@ class WidgetService {
       // This used to be swallowed silently, which hid a LocaleDataException
       // that made every background write a no-op for months.
       debugPrint('JT_WIDGET updateWidgetData failed: $e\n$st');
+      await reportNonFatal(e, st, reason: 'widget: payload write');
       try {
         await SettingsService().recordWidgetWriteOutcome(result: 'failed');
       } catch (_) {

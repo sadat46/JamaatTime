@@ -66,6 +66,7 @@ dependencies:
   flutter_secure_storage: 9.2.4
   screenshot: ^3.0.0
   path_provider: ^2.1.4
+  firebase_crashlytics: ^4.3.10
 
 dev_dependencies:
   flutter_test:
