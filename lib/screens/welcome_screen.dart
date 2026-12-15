@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 import '../core/app_theme_tokens.dart';
@@ -8,11 +10,13 @@ import '../models/location_config.dart';
 import '../models/prayer_location.dart';
 import '../services/location_config_service.dart';
 import '../services/location_service.dart';
+import '../services/notifications/notification_service.dart';
 import '../services/settings_service.dart';
 
-/// First-run setup screen. Asks the user to enable GPS for prayer times and
-/// pick a mosque for Jamaat times. Marks `setup_complete = true` on dismissal
-/// so it never shows again.
+/// First-run setup screen. Asks the user to enable GPS for prayer times, pick
+/// a mosque for Jamaat times and, on Android when it is off, allow exact
+/// alarms so reminders fire on time. Marks `setup_complete = true` on
+/// dismissal so it never shows again.
 ///
 /// Both steps are optional — `Get Started` is always enabled. Skipping leaves
 /// the corresponding state empty, and the home screen surfaces the appropriate
@@ -28,17 +32,59 @@ class WelcomeScreen extends StatefulWidget {
 
 enum _GpsStatus { idle, fetching, success, denied, serviceOff, failed }
 
-class _WelcomeScreenState extends State<WelcomeScreen> {
+class _WelcomeScreenState extends State<WelcomeScreen>
+    with WidgetsBindingObserver {
   final LocationService _locationService = LocationService();
   final LocationConfigService _locationConfigService = LocationConfigService();
   final SettingsService _settingsService = SettingsService();
+  final NotificationService _notificationService = NotificationService();
 
   _GpsStatus _gpsStatus = _GpsStatus.idle;
   String? _gpsLabel;
   String? _selectedMosque;
   bool _submitting = false;
 
+  // Android 14+ leaves exact alarms off on a fresh install. The step stays
+  // visible once shown so it can turn into a "done" row after the grant.
+  bool _showExactAlarmStep = false;
+  bool _exactAlarmsGranted = true;
+
   static const String _localMosqueValue = '__local_mosque__';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkExactAlarms(initial: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _showExactAlarmStep) {
+      _checkExactAlarms();
+    }
+  }
+
+  Future<void> _checkExactAlarms({bool initial = false}) async {
+    if (!Platform.isAndroid) return;
+    final granted = await _notificationService.refreshExactAlarmsAvailable();
+    if (!mounted) return;
+    setState(() {
+      _exactAlarmsGranted = granted;
+      if (initial && !granted) _showExactAlarmStep = true;
+    });
+  }
+
+  Future<void> _allowExactAlarms() async {
+    await _notificationService.requestExactAlarmsPermission();
+    await _checkExactAlarms();
+  }
 
   Future<void> _enableLocation() async {
     if (_gpsStatus == _GpsStatus.fetching) return;
@@ -184,8 +230,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               const SizedBox(height: 8),
               Text(
                 context.tr(
-                  bn: 'শুরু করতে নিচের দুটি ধাপ পূরণ করুন।',
-                  en: 'Complete these two steps to get started.',
+                  bn: 'শুরু করতে নিচের ধাপগুলো পূরণ করুন।',
+                  en: 'Complete these steps to get started.',
                 ),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
@@ -197,6 +243,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     _buildPrayerCard(context),
                     const SizedBox(height: 16),
                     _buildJamaatCard(context),
+                    if (_showExactAlarmStep) ...[
+                      const SizedBox(height: 16),
+                      _buildExactAlarmCard(context),
+                    ],
                   ],
                 ),
               ),
@@ -437,6 +487,61 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           _buildJamaatNotice(context),
         ],
       ),
+    );
+  }
+
+  Widget _buildExactAlarmCard(BuildContext context) {
+    return _StepCard(
+      stepNumber: '3',
+      title: context.tr(bn: 'সময়মতো রিমাইন্ডার', en: 'On-time Reminders'),
+      description: context.tr(
+        bn: 'জামাতের ১০ মিনিট আগের রিমাইন্ডার ঠিক সময়ে পেতে "অ্যালার্ম ও '
+            'রিমাইন্ডার" অনুমতি দিন। পরের স্ক্রিনে JamaatTime-এর পাশের '
+            'সুইচটি চালু করে এই স্ক্রিনে ফিরে আসুন।',
+        en: 'Allow "Alarms & reminders" so the reminder 10 minutes before '
+            'jamaat arrives on time. On the next screen, turn on the switch '
+            'for JamaatTime and come back here.',
+      ),
+      child: _exactAlarmsGranted
+          ? Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.green, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    context.tr(
+                      bn: 'অনুমতি দেওয়া হয়েছে',
+                      en: 'Permission granted',
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _allowExactAlarms,
+                  icon: const Icon(Icons.alarm_on),
+                  label: Text(
+                    context.tr(bn: 'অনুমতি দিন', en: 'Allow'),
+                  ),
+                ),
+                _NoticeBox(
+                  icon: Icons.info_outline,
+                  color: Colors.orange,
+                  text: context.tr(
+                    bn: 'অনুমতি না দিলে ফোন রিমাইন্ডার কয়েক মিনিট পিছিয়ে দিতে '
+                        'পারে, তাই জামাত শুরু হওয়ার পরে নোটিফিকেশন আসতে পারে। '
+                        'পরে সেটিংস থেকেও চালু করা যাবে।',
+                    en: 'Without it the phone can delay reminders by several '
+                        'minutes, so they may arrive after the jamaat has '
+                        'started. You can also turn it on later in Settings.',
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

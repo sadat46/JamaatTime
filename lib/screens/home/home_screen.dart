@@ -13,6 +13,7 @@ import '../../widgets/forbidden_times_widget.dart';
 import '../../widgets/sahri_iftar_widget.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'home_controller.dart';
+import 'widgets/exact_alarm_warning_banner.dart';
 import 'widgets/home_header.dart';
 import 'widgets/prayer_table_section.dart';
 
@@ -309,6 +310,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              AnimatedBuilder(
+                                animation: _controller,
+                                builder: (context, _) {
+                                  if (_controller.exactAlarmsGranted) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: ExactAlarmWarningBanner(
+                                      onAllow: _controller
+                                          .requestExactAlarmPermission,
+                                    ),
+                                  );
+                                },
+                              ),
                               PrayerTableSection(controller: _controller),
                               const SizedBox(height: 14),
                               _AuxiliaryPrayerSections(controller: _controller),
