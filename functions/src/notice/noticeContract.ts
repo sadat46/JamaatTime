@@ -188,6 +188,7 @@ export interface BroadcastDraft {
   legacyShape: boolean;
 }
 
+// eslint-disable-next-line no-control-regex -- stripping control chars is the point
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const ZERO_WIDTH_ABUSE = /[\u200b-\u200f\ufeff]/g;
 const ALLOWED_DEEP_LINK_PREFIXES = [
