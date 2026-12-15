@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:flutter/foundation.dart';
@@ -158,6 +159,8 @@ class HomeController extends ChangeNotifier {
   bool _isDisposed = false;
   bool _initialized = false;
   bool _hydratedFromCache = false;
+  // Assume granted until checked so the Home warning never flashes on start.
+  bool _exactAlarmsGranted = true;
   String _madhab = 'hanafi';
   Future<bool>? _hydrateFuture;
   Map<String, DateTime?>? _hydratedTimes;
@@ -195,6 +198,7 @@ class HomeController extends ChangeNotifier {
   int get bangladeshHijriOffsetDays => _bangladeshHijriOffsetDays;
   List<PrayerRowData> get prayerTableData => _prayerTableData;
   bool get shouldRunHomeTimer => _isHomeActive && _appLifecycleActive;
+  bool get exactAlarmsGranted => _exactAlarmsGranted;
 
   Stream<NoticeModel?> watchLatestNotice() => noticeRepository.watchLatest();
 
@@ -251,6 +255,7 @@ class HomeController extends ChangeNotifier {
 
     unawaited(_scheduleNotificationsIfNeeded());
     _syncHomeTimer();
+    unawaited(refreshExactAlarmStatus());
 
     _settingsSubscription = _settingsService.onSettingsChanged.listen((
       _,
@@ -515,6 +520,10 @@ class HomeController extends ChangeNotifier {
     }
     final wasActive = _appLifecycleActive;
     _appLifecycleActive = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed && _initialized) {
+      // The user may be returning from the system "Alarms & reminders" page.
+      unawaited(refreshExactAlarmStatus());
+    }
     if (wasActive != _appLifecycleActive) {
       _syncHomeTimer();
       if (shouldRunHomeTimer) {
@@ -522,6 +531,29 @@ class HomeController extends ChangeNotifier {
       }
       _notify();
     }
+  }
+
+  /// Re-reads the exact-alarm permission. When it has just been granted, every
+  /// reminder is re-armed: alarms set while it was missing were scheduled
+  /// inexact and Doze can deliver them well after the jamaat has started.
+  Future<void> refreshExactAlarmStatus() async {
+    if (_isDisposed || !Platform.isAndroid) return;
+    final granted = await _notificationService.refreshExactAlarmsAvailable();
+    if (_isDisposed) return;
+    final wasGranted = _exactAlarmsGranted;
+    _exactAlarmsGranted = granted;
+    if (wasGranted == granted) return;
+    _notify();
+    if (granted) {
+      _notificationScheduler.invalidate();
+      await _scheduleNotificationsIfNeeded();
+    }
+  }
+
+  Future<void> requestExactAlarmPermission() async {
+    if (_isDisposed || !Platform.isAndroid) return;
+    await _notificationService.requestExactAlarmsPermission();
+    await refreshExactAlarmStatus();
   }
 
   /// User picked a Jamaat mosque (server-mosque source). Writes only Jamaat
