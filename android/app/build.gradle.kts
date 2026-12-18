@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
     id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
     // END: FlutterFire Configuration
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -51,20 +52,6 @@ android {
         versionName = flutter.versionName
     }
 
-    flavorDimensions += "appMode"
-
-    productFlavors {
-        create("prayerOnly") {
-            dimension = "appMode"
-            applicationId = "com.sadat.jamaattime"
-            isDefault = true
-        }
-        create("familySafetyFull") {
-            dimension = "appMode"
-            applicationId = "com.sadat.jamaattime.safety"
-        }
-    }
-
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {
@@ -88,16 +75,6 @@ android {
                 "proguard-rules.pro"
             )
         }
-    }
-}
-
-androidComponents {
-    beforeVariants(
-        selector()
-            .withBuildType("release")
-            .withFlavor("appMode" to "familySafetyFull")
-    ) { variantBuilder ->
-        variantBuilder.enable = false
     }
 }
 
@@ -125,58 +102,4 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
     kotlinOptions {
         jvmTarget = "11"
     }
-}
-
-val copyPrayerOnlyReleaseForFlutter by tasks.registering(Copy::class) {
-    dependsOn("assemblePrayerOnlyRelease")
-    from(layout.buildDirectory.dir("outputs/apk/prayerOnly/release")) {
-        include("app-prayerOnly-release.apk")
-        include("app-prayerOnly-*-release.apk")
-    }
-    into(layout.buildDirectory.dir("outputs/flutter-apk"))
-    rename { fileName ->
-        fileName
-            .replace("app-prayerOnly-release.apk", "app-release.apk")
-            .replace("app-prayerOnly-", "app-")
-    }
-}
-
-val copyPrayerOnlyDebugForFlutter by tasks.registering(Copy::class) {
-    dependsOn("assemblePrayerOnlyDebug")
-    from(layout.buildDirectory.dir("outputs/apk/prayerOnly/debug")) {
-        include("app-prayerOnly-debug.apk")
-        include("app-prayerOnly-*-debug.apk")
-    }
-    into(layout.buildDirectory.dir("outputs/flutter-apk"))
-    rename { fileName ->
-        fileName
-            .replace("app-prayerOnly-debug.apk", "app-debug.apk")
-            .replace("app-prayerOnly-", "app-")
-    }
-}
-
-val copyPrayerOnlyProfileForFlutter by tasks.registering(Copy::class) {
-    dependsOn("assemblePrayerOnlyProfile")
-    from(layout.buildDirectory.dir("outputs/apk/prayerOnly/profile")) {
-        include("app-prayerOnly-profile.apk")
-        include("app-prayerOnly-*-profile.apk")
-    }
-    into(layout.buildDirectory.dir("outputs/flutter-apk"))
-    rename { fileName ->
-        fileName
-            .replace("app-prayerOnly-profile.apk", "app-profile.apk")
-            .replace("app-prayerOnly-", "app-")
-    }
-}
-
-tasks.matching { it.name == "assembleRelease" }.configureEach {
-    finalizedBy(copyPrayerOnlyReleaseForFlutter)
-}
-
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy(copyPrayerOnlyDebugForFlutter)
-}
-
-tasks.matching { it.name == "assembleProfile" }.configureEach {
-    finalizedBy(copyPrayerOnlyProfileForFlutter)
 }

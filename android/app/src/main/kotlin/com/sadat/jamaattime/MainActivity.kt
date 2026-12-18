@@ -1,20 +1,23 @@
 package com.sadat.jamaattime
 
-import android.content.Intent
 import android.view.WindowManager
 import com.sadat.jamaattime.autovibration.AutoVibrationPlugin
 import com.sadat.jamaattime.familysafety.FamilySafetyChannel
-import com.sadat.jamaattime.focusguard.FocusGuardChannel
+import com.sadat.jamaattime.qibla.QiblaCompassChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "jamaat_time/screen_awake"
-    private var familySafetyChannel: FamilySafetyChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Cheap and idempotent (KEEP policy). Doing it on every launch is what
+        // recovers users whose periodic work was cancelled by the system or was
+        // never enqueued because they placed the widget on an older build.
+        BackgroundWork.ensureScheduled(applicationContext)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -36,17 +39,10 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        FocusGuardChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         BatteryOptimizationChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         ExactAlarmSettingsChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         AutoVibrationPlugin(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
-        familySafetyChannel = FamilySafetyChannel(flutterEngine.dartExecutor.binaryMessenger, this)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (familySafetyChannel?.onActivityResult(requestCode, resultCode, data) == true) {
-            return
-        }
-        super.onActivityResult(requestCode, resultCode, data)
+        FamilySafetyChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        QiblaCompassChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
     }
 }

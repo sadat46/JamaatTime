@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/app_locale_controller.dart';
 import '../core/app_version.dart';
@@ -9,6 +10,7 @@ import '../features/family_safety/presentation/family_safety_page.dart';
 import '../features/family_safety/presentation/privacy_explanation_page.dart';
 import '../l10n/app_localizations.dart';
 import '../services/auto_vibration_service.dart';
+import '../services/battery_optimization_service.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/settings_service.dart';
 import 'local_jamaat_edit_screen.dart';
@@ -41,6 +43,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     for (final k in SettingsService.prayerReminderKeys) k: true,
   };
   bool _exactAlarmsGranted = true;
+  bool _batteryOptimizationIgnored = true;
+  ({DateTime? lastRearm, String? result, DateTime? armedThrough})
+  _rearmHealth = (lastRearm: null, result: null, armedThrough: null);
   bool _autoVibrationEnabled = false;
   int _autoVibrationMinutesBefore =
       SettingsService.defaultAutoVibrationMinutesBefore;
@@ -73,9 +78,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     // statuses with the OS-level state.
     if (state == AppLifecycleState.resumed) {
       _refreshExactAlarmsStatus();
+      _refreshBatteryOptimizationStatus();
       _refreshAutoVibrationDndAccess();
       _resolvePendingAutoVibrationEnable();
+      _refreshRearmHealth();
     }
+  }
+
+  Future<void> _refreshRearmHealth() async {
+    final health = await _settingsService.getRearmHealth();
+    if (!mounted) return;
+    setState(() => _rearmHealth = health);
+    _refreshOpenSubpage();
   }
 
   Future<void> _resolvePendingAutoVibrationEnable() async {
@@ -128,6 +142,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final exactAlarms = Platform.isAndroid
         ? await _notificationService.refreshExactAlarmsAvailable()
         : true;
+    final batteryIgnored = Platform.isAndroid
+        ? await BatteryOptimizationService.isIgnoring()
+        : true;
     final autoVibrationEnabled = await _settingsService
         .getAutoVibrationEnabled();
     final autoVibrationBefore = await _settingsService
@@ -137,6 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final autoVibrationDndAccess = Platform.isAndroid
         ? await _autoVibrationService.hasDndAccess()
         : false;
+    final rearmHealth = await _settingsService.getRearmHealth();
 
     if (!mounted) return;
     setState(() {
@@ -151,6 +169,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           k: enabledPrayerKeys.contains(k),
       };
       _exactAlarmsGranted = exactAlarms;
+      _batteryOptimizationIgnored = batteryIgnored;
+      _rearmHealth = rearmHealth;
       _autoVibrationEnabled = autoVibrationEnabled;
       _autoVibrationMinutesBefore = autoVibrationBefore;
       _autoVibrationMinutesAfter = autoVibrationAfter;
@@ -182,6 +202,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     setState(() => _exactAlarmsGranted = granted);
     _refreshOpenSubpage();
+  }
+
+  Future<void> _refreshBatteryOptimizationStatus() async {
+    if (!Platform.isAndroid) return;
+    final ignored = await BatteryOptimizationService.isIgnoring();
+    if (!mounted) return;
+    setState(() => _batteryOptimizationIgnored = ignored);
+    _refreshOpenSubpage();
+  }
+
+  Future<void> _openBatteryOptimizationSettings() async {
+    if (!Platform.isAndroid) return;
+    await BatteryOptimizationService.openSettings();
+    await _refreshBatteryOptimizationStatus();
   }
 
   Future<void> _refreshAutoVibrationDndAccess() async {
@@ -494,6 +528,200 @@ class _SettingsScreenState extends State<SettingsScreen>
       subtitle: subtitle,
       chip: chip,
       onTap: onTap,
+    );
+  }
+
+  Widget _buildBatteryOptimizationTile({bool showTitle = true}) {
+    final exempt = _batteryOptimizationIgnored;
+    final accent = exempt ? _brandGreen : const Color(0xFFD84315);
+    final statusLabel = exempt
+        ? _tr('সীমাবদ্ধতা নেই', 'Unrestricted')
+        : _tr('সীমাবদ্ধ', 'Restricted');
+    final descriptionLabel = exempt
+        ? _tr(
+            'ব্যাকগ্রাউন্ডে অ্যাপ চলতে পারছে, তাই রিমাইন্ডার ঠিকভাবে আসবে।',
+            'The app can run in the background, so reminders stay on schedule.',
+          )
+        : _tr(
+            'ব্যাটারি সেভার চালু থাকলে কয়েক দিন অ্যাপ না খুললে জামাতের রিমাইন্ডার ও ভাইব্রেশন বন্ধ হয়ে যেতে পারে।',
+            'With battery saving on, jamaat reminders and vibration can stop if you do not open the app for a few days.',
+          );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            exempt ? Icons.battery_charging_full : Icons.battery_alert,
+            size: 20,
+            color: accent,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (showTitle) ...[
+                      Flexible(
+                        child: Text(
+                          _tr(
+                            'ব্যাকগ্রাউন্ড অ্যাক্টিভিটি',
+                            'Background activity',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withAlpha(26),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  descriptionLabel,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: _openBatteryOptimizationSettings,
+            style: TextButton.styleFrom(
+              foregroundColor: accent,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: Text(
+              exempt ? _tr('পরিচালনা করুন', 'Manage') : _tr('অনুমতি দিন', 'Allow'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Health readout for the background re-arm chain, fed by
+  /// [SettingsService.recordRearmOutcome]. This is what lets a user (or a
+  /// remote tester) confirm reminders are alive without adb.
+  Widget _buildRearmHealthTile() {
+    final health = _rearmHealth;
+    final now = DateTime.now();
+    final lastRearm = health.lastRearm;
+    final armedThrough = health.armedThrough;
+
+    // Healthy: a re-arm succeeded recently enough that the armed horizon
+    // still extends comfortably past now. The 12h worker means anything
+    // older than ~26h signals the chain is being throttled.
+    final recentRearm =
+        lastRearm != null && now.difference(lastRearm).inHours <= 26;
+    final horizonOk =
+        armedThrough != null &&
+        armedThrough.isAfter(now.add(const Duration(days: 1)));
+    final healthy = recentRearm && horizonOk && health.result != 'failed';
+
+    final accent = healthy ? _brandGreen : const Color(0xFFD84315);
+    final statusLabel = healthy
+        ? _tr('সচল', 'Healthy')
+        : _tr('নজর দিন', 'Attention');
+
+    final dateFmt = DateFormat('d MMM, h:mm a', _locale == 'bn' ? 'bn' : 'en');
+    final String descriptionLabel;
+    if (lastRearm == null) {
+      descriptionLabel = _tr(
+        'এখনও কোনো স্বয়ংক্রিয় রি-আর্ম রেকর্ড হয়নি। অ্যাপটি একবার খুললে এটি চালু হবে।',
+        'No automatic re-arm recorded yet. Opening the app once starts it.',
+      );
+    } else {
+      final lastLabel = dateFmt.format(lastRearm);
+      final throughLabel = armedThrough == null
+          ? '-'
+          : dateFmt.format(armedThrough);
+      descriptionLabel = _tr(
+        'সর্বশেষ রি-আর্ম: $lastLabel। রিমাইন্ডার প্রস্তুত আছে $throughLabel পর্যন্ত।',
+        'Last re-arm: $lastLabel. Reminders armed until $throughLabel.',
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            healthy ? Icons.health_and_safety : Icons.report_problem_outlined,
+            size: 20,
+            color: accent,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _tr('রিমাইন্ডার স্ট্যাটাস', 'Reminder status'),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withAlpha(26),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  descriptionLabel,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1062,6 +1290,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                 : _tr('অনুমতি নেই', 'Not granted'),
             onTap: () => _openSettingsSubpage(_buildExactAlarmsPage),
           ),
+          const SizedBox(height: 12),
+          _buildMenuCard(
+            icon: _batteryOptimizationIgnored
+                ? Icons.battery_charging_full
+                : Icons.battery_alert,
+            color: _batteryOptimizationIgnored
+                ? _brandGreen
+                : const Color(0xFFD84315),
+            title: _tr('ব্যাকগ্রাউন্ড অ্যাক্টিভিটি', 'Background activity'),
+            subtitle: _tr(
+              'অ্যাপ না খুললেও রিমাইন্ডার চালু রাখতে ব্যাটারি সীমাবদ্ধতা বন্ধ করুন।',
+              'Turn off battery restrictions so reminders keep working when the app is not opened.',
+            ),
+            chip: _batteryOptimizationIgnored
+                ? _tr('সীমাবদ্ধতা নেই', 'Unrestricted')
+                : _tr('সীমাবদ্ধ', 'Restricted'),
+            onTap: () => _openSettingsSubpage(_buildBatteryOptimizationPage),
+          ),
         ],
       ],
     );
@@ -1204,6 +1450,33 @@ class _SettingsScreenState extends State<SettingsScreen>
               'Controls the alarm permission used for exact notification delivery.',
             ),
             children: [_buildExactAlarmTile(showTitle: false)],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBatteryOptimizationPage(BuildContext context) {
+    return _buildSubpageScaffold(
+      title: _tr('ব্যাকগ্রাউন্ড অ্যাক্টিভিটি', 'Background activity'),
+      children: [
+        if (Platform.isAndroid)
+          _buildSectionCard(
+            icon: _batteryOptimizationIgnored
+                ? Icons.battery_charging_full
+                : Icons.battery_alert,
+            color: _batteryOptimizationIgnored
+                ? _brandGreen
+                : const Color(0xFFD84315),
+            title: _tr('ব্যাকগ্রাউন্ড অ্যাক্টিভিটি', 'Background activity'),
+            subtitle: _tr(
+              'তালিকা থেকে JamaatTime বেছে নিয়ে "অপ্টিমাইজ করবেন না" নির্বাচন করুন।',
+              'Pick JamaatTime from the list, then choose "Don\'t optimize".',
+            ),
+            children: [
+              _buildBatteryOptimizationTile(showTitle: false),
+              const SizedBox(height: 8),
+              _buildRearmHealthTile(),
+            ],
           ),
       ],
     );
@@ -1409,8 +1682,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                   color: const Color(0xFF00897B),
                   title: strings.familySafetyTitle,
                   subtitle: _tr(
-                    'ওয়েবসাইট সুরক্ষা, ডিজিটাল ওয়েলবিয়িং',
-                    'Website protection, digital wellbeing',
+                    'নিরাপদ ডিএনএস ও সেফসার্চ গাইড',
+                    'Safe DNS & SafeSearch guides',
                   ),
                   onTap: () {
                     Navigator.of(context).push(

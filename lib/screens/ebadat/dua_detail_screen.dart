@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/locale_text.dart';
 import '../../models/dua_model.dart';
@@ -9,10 +8,7 @@ import '../../services/bookmark_service.dart';
 class DuaDetailScreen extends StatefulWidget {
   final DuaModel dua;
 
-  const DuaDetailScreen({
-    super.key,
-    required this.dua,
-  });
+  const DuaDetailScreen({super.key, required this.dua});
 
   @override
   State<DuaDetailScreen> createState() => _DuaDetailScreenState();
@@ -52,7 +48,10 @@ class _DuaDetailScreenState extends State<DuaDetailScreen> {
         SnackBar(
           content: Text(
             isNowBookmarked
-                ? context.tr(bn: 'বুকমার্কে যুক্ত হয়েছে', en: 'Added to bookmarks')
+                ? context.tr(
+                    bn: 'বুকমার্কে যুক্ত হয়েছে',
+                    en: 'Added to bookmarks',
+                  )
                 : context.tr(
                     bn: 'বুকমার্ক থেকে সরানো হয়েছে',
                     en: 'Removed from bookmarks',
@@ -68,7 +67,8 @@ class _DuaDetailScreenState extends State<DuaDetailScreen> {
   void _shareDua() async {
     final locale = Localizations.localeOf(context);
     try {
-      final shareText = '''
+      final shareText =
+          '''
 ${widget.dua.getTitle(locale)}
 
 ${widget.dua.arabicText}
@@ -80,10 +80,7 @@ ${context.tr(bn: 'অর্থ', en: 'Meaning')}: ${widget.dua.getMeaning(locale
 ${context.tr(bn: 'সূত্র', en: 'Reference')}: ${widget.dua.reference}
 ''';
 
-      await Share.share(
-        shareText,
-        subject: widget.dua.getTitle(locale),
-      );
+      await Share.share(shareText, subject: widget.dua.getTitle(locale));
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -105,7 +102,8 @@ ${context.tr(bn: 'সূত্র', en: 'Reference')}: ${widget.dua.reference}
   void _copyToClipboard() async {
     final locale = Localizations.localeOf(context);
     try {
-      final copyText = '''
+      final copyText =
+          '''
 ${widget.dua.arabicText}
 
 ${widget.dua.getMeaning(locale)}
@@ -132,10 +130,7 @@ ${widget.dua.getMeaning(locale)}
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.tr(
-                bn: 'কপি করতে সমস্যা হয়েছে',
-                en: 'Failed to copy',
-              ),
+              context.tr(bn: 'কপি করতে সমস্যা হয়েছে', en: 'Failed to copy'),
             ),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 2),
@@ -243,7 +238,8 @@ ${widget.dua.getMeaning(locale)}
                       widget.dua.arabicText,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.rtl,
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: 'Amiri',
                         fontSize: 28,
                         fontWeight: FontWeight.w500,
                         height: 2.0,
@@ -272,7 +268,8 @@ ${widget.dua.getMeaning(locale)}
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: Theme.of(context).brightness == Brightness.dark
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFFCE93D8)
                                 : const Color(0xFF6A1B9A),
                           ),
@@ -311,7 +308,10 @@ ${widget.dua.getMeaning(locale)}
                   const SizedBox(height: 24),
                   const Divider(thickness: 1.5),
                   const SizedBox(height: 24),
-                  _buildSectionHeader(context.tr(bn: 'অর্থ', en: 'Meaning'), Icons.translate),
+                  _buildSectionHeader(
+                    context.tr(bn: 'অর্থ', en: 'Meaning'),
+                    Icons.translate,
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -331,7 +331,9 @@ ${widget.dua.getMeaning(locale)}
                       style: TextStyle(
                         fontSize: 19,
                         height: 1.8,
-                        color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                        color:
+                            Theme.of(context).textTheme.bodyLarge?.color ??
+                            Colors.black87,
                       ),
                     ),
                   ),
@@ -386,7 +388,8 @@ ${widget.dua.getMeaning(locale)}
                           icon: const Icon(Icons.share),
                           label: Text(context.tr(bn: 'শেয়ার', en: 'Share')),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Theme.of(context).brightness == Brightness.dark
+                            backgroundColor:
+                                Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFF4A148C)
                                 : const Color(0xFF6A1B9A),
                             foregroundColor: Colors.white,

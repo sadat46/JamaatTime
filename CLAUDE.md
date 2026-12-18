@@ -16,7 +16,7 @@ lib/
 ├── core/                           cross-cutting: AppText, locale, theme, feature flags, timezone, firebase bootstrap
 ├── data/                           seed data assets
 ├── features/                       sliced features
-│   ├── family_safety/              focus guard, domain blocklists, activity summary
+│   ├── family_safety/              safety guide pages (Private DNS, SafeSearch, privacy)
 │   └── notice_board/               FCM-driven announcements
 ├── l10n/                           generated localizations (EN/BN)
 ├── models/                         shared DTOs (LocationConfig, …)
@@ -57,12 +57,21 @@ notifications/
 
 | Range | Type |
 |---|---|
-| 1101–1105 / 1201–1205 | prayer-end today / tomorrow |
-| 2101–2105 / 2201–2205 | jamaat today / tomorrow |
-| 3101 / 3102 | fajr-voice today / tomorrow |
+| 1101–1705 | prayer-end, `1101 + day*100 + prayerIndex` |
+| 2101–2705 | jamaat, `2101 + day*100 + prayerIndex` |
+| 3101–3107 | fajr-voice, `3101 + day` |
 | 4_000_000 + hash(notifId) | FCM broadcast notices (dynamic; `NotificationIds.broadcast`) |
 
+`day` is 0..`NotificationIds.horizonDays-1` (7 days); `prayerIndex` indexes
+`NotificationIds.prayerOrder`. Day 0 and day 1 reproduce the historical
+today/tomorrow ids, so the `*Reminders` / `*RemindersTomorrow` maps remain valid aliases.
+
 All IDs live in `notification_ids.dart`. Adding a new reminder type → new century prefix, declared in that file.
+
+Everything is armed a week ahead because the app can only re-arm from a Dart isolate and
+OEM battery managers throttle background work for days. Native auto-vibration alarms use a
+parallel scheme in `AutoVibrationScheduler.kt` (`3100 + day*10 + prayerIndex*2 + start|end`),
+which is a PendingIntent request-code space on its own receiver — distinct from these ids.
 
 ### Channel space
 
@@ -91,8 +100,8 @@ Per reminder type, five sound modes (0=custom, 1=system, 2=silent, 3=custom_2, 4
 
 ```sh
 flutter analyze lib/ test/
-flutter test                                    # 4 pre-existing failures unrelated to most work (notice_read_state, firebase_callable)
-flutter test test/services/notifications/       # 13 tests — must stay green for any notification change
+flutter test                                    # all green — the old notice_read_state / firebase_callable failures are fixed
+flutter test test/services/notifications/       # 25 tests — must stay green for any notification change
 flutter build apk --debug                       # ~50s incremental, ~5min cold
 flutter build apk --release                     # uses android/key.properties → keystore (do not regenerate)
 ```

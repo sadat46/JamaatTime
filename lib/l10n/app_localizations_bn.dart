@@ -18,7 +18,77 @@ class AppLocalizationsBn extends AppLocalizations {
   String get nav_calendar => 'ক্যালেন্ডার';
 
   @override
+  String get nav_qibla => 'কিবলা';
+
+  @override
   String get nav_others => 'অন্যান্য';
+
+  @override
+  String get qibla_title => 'কিবলার দিক';
+
+  @override
+  String qibla_bearingFromNorth(String degrees) {
+    return 'উত্তর থেকে $degrees°';
+  }
+
+  @override
+  String get qibla_facingQibla => 'আপনি কিবলামুখী আছেন';
+
+  @override
+  String qibla_turnRight(String degrees) {
+    return '$degrees° ডানে ঘুরুন';
+  }
+
+  @override
+  String qibla_turnLeft(String degrees) {
+    return '$degrees° বামে ঘুরুন';
+  }
+
+  @override
+  String get qibla_northLabel => 'উ';
+
+  @override
+  String get qibla_eastLabel => 'পূ';
+
+  @override
+  String get qibla_southLabel => 'দ';
+
+  @override
+  String get qibla_westLabel => 'প';
+
+  @override
+  String get qibla_holdFlatTitle => 'ফোনটি সমতলভাবে ধরুন';
+
+  @override
+  String get qibla_holdFlatBody =>
+      'ফোনটি হাতের তালুতে মাটির সমান্তরালভাবে রাখুন। খাড়া করে ধরলে কম্পাস সঠিক দিক নির্ণয় করতে পারে না।';
+
+  @override
+  String get qibla_calibrateTitle => 'কম্পাস ক্যালিব্রেট করা প্রয়োজন';
+
+  @override
+  String get qibla_calibrateBody =>
+      'ধাতব বস্তু ও চুম্বক থেকে দূরে গিয়ে ফোনটি কয়েকবার ৮ আকৃতিতে ঘোরান।';
+
+  @override
+  String get qibla_noCompassTitle => 'কম্পাস সেন্সর নেই';
+
+  @override
+  String get qibla_noCompassBody =>
+      'এই ফোনে কম্পাস নেই, তাই কাঁটা নিজে থেকে ঘুরবে না। উপরে দেখানো দিকটি কম্পাস বা মানচিত্র দিয়ে মিলিয়ে নিন।';
+
+  @override
+  String get qibla_locationMissingTitle => 'অবস্থান প্রয়োজন';
+
+  @override
+  String get qibla_locationMissingBody =>
+      'আপনার অবস্থান থেকে কিবলা নির্ণয় করা হয়। জিপিএস চালু করুন অথবা সেটিংসে আপনার শহর নির্বাচন করুন।';
+
+  @override
+  String get qibla_enableLocation => 'লোকেশন চালু করুন';
+
+  @override
+  String get qibla_retry => 'আবার চেষ্টা করুন';
 
   @override
   String get settings_languageSection => 'ভাষা';
@@ -163,179 +233,6 @@ class AppLocalizationsBn extends AppLocalizations {
       'বেসিক ওয়েবসাইট ফিল্টারিংয়ের জন্য পরিবারবান্ধব Private DNS সেটআপ করুন।';
 
   @override
-  String get websiteProtectionTitle => 'অ্যাডভান্সড ওয়েবসাইট প্রোটেকশন';
-
-  @override
-  String get websiteProtectionSubtitle =>
-      'আরও শক্তিশালী ওয়েবসাইট প্রোটেকশনের জন্য ঐচ্ছিক লোকাল VPN ফিল্টারিং ব্যবহার করুন।';
-
-  @override
-  String get websiteProtectionPlaceholder =>
-      'ওয়েবসাইট প্রোটেকশন পারমিশন সেটআপ এখন করা যাবে। ফিল্টারিং পরের ধাপে চালু হবে।';
-
-  @override
-  String get websiteProtectionEnableCta => 'ওয়েবসাইট প্রোটেকশন চালু করুন';
-
-  @override
-  String get websiteProtectionVpnPermissionReadyTitle => 'VPN পারমিশন প্রস্তুত';
-
-  @override
-  String get websiteProtectionVpnPermissionReadyBody =>
-      'পরের ধাপে ফিল্টারিং যোগ না হওয়া পর্যন্ত ওয়েবসাইট প্রোটেকশন চালু হবে না।';
-
-  @override
-  String get websiteProtectionVpnPermissionNeededTitle =>
-      'VPN পারমিশন প্রয়োজন';
-
-  @override
-  String get websiteProtectionVpnPermissionNeededBody =>
-      'প্রথমে ব্যাখ্যাটি দেখুন, তারপর Android VPN পারমিশন চাইবে। এই ধাপে প্রোটেকশন চালু হবে না।';
-
-  @override
-  String get websiteProtectionVpnPermissionGranted =>
-      'VPN পারমিশন দেওয়া হয়েছে। পরের সেটআপ ধাপের আগে ওয়েবসাইট প্রোটেকশন চালু হবে না।';
-
-  @override
-  String get websiteProtectionVpnPermissionDenied =>
-      'আপনি পরে যেকোনো সময় এটি চালু করতে পারবেন।';
-
-  @override
-  String get websiteProtectionVpnDisclosureTitle =>
-      'ওয়েবসাইট প্রোটেকশন চালু করবেন?';
-
-  @override
-  String get websiteProtectionVpnDisclosureBody =>
-      'ওয়েবসাইট প্রোটেকশন এই ডিভাইস ব্যবহারকারী সবার জন্য ক্ষতিকর ওয়েবসাইট ক্যাটাগরি (যেমন প্রাপ্তবয়স্ক কনটেন্ট, জুয়া, এবং প্রক্সি-বাইপাস সাইট) ব্লক করতে সহায়তা করে।\n\nএটি করতে অ্যাপটি আপনার ডিভাইসে Android VPN সিস্টেম লোকালি ব্যবহার করে ওয়েবসাইট ঠিকানা (ডোমেইন নাম) দেখে নির্বাচিত ক্যাটাগরি ব্লক করে।\n\nএই ফিচার যা করে না:\n• এটি মেসেজ, পাসওয়ার্ড, বা পেমেন্ট তথ্য পড়ে না।\n• এটি সুরক্ষিত (HTTPS) পেজের কনটেন্ট দেখে না।\n• এটি কোনো সার্টিফিকেট ইনস্টল করে না।\n• এটি আপনার ব্রাউজিং কোনো সার্ভারে আপলোড করে না।\n\nঅ্যাক্টিভিটি সামারি (শুধু সংখ্যা) আপনার ডিভাইসে সংরক্ষিত থাকে এবং যেকোনো সময় মুছে ফেলতে পারবেন। আপনি চাইলে এই স্ক্রিন থেকে ওয়েবসাইট প্রোটেকশন বন্ধ করতে পারবেন।';
-
-  @override
-  String get digitalWellbeingTitle => 'ডিজিটাল ওয়েলবিয়িং';
-
-  @override
-  String get digitalWellbeingSubtitle =>
-      'বর্তমান ফোকাস গার্ড এবং মনোযোগ নষ্ট করা কনটেন্ট প্রোটেকশন দেখুন।';
-
-  @override
-  String get digitalWellbeingPlaceholder =>
-      'ডিজিটাল ওয়েলবিয়িং স্ট্যাটাস পরের ধাপে বর্তমান ফোকাস গার্ড ফিচারের সাথে যুক্ত হবে।';
-
-  @override
-  String get parentControlTitle => 'প্যারেন্ট কন্ট্রোল';
-
-  @override
-  String get parentControlSubtitle =>
-      'ফ্যামিলি সেফটি সেটিংস সুরক্ষিত রাখতে লোকাল PIN ব্যবহার করুন।';
-
-  @override
-  String get parentControlSetPin => 'PIN সেট করুন';
-
-  @override
-  String get parentControlChangePin => 'PIN পরিবর্তন করুন';
-
-  @override
-  String get parentControlForgotPinWarning =>
-      'এটি আপনার PIN রিসেট করবে এবং ওয়েবসাইট প্রোটেকশন বন্ধ করবে। রিসেট করতে DISABLE শব্দটি টাইপ করুন।';
-
-  @override
-  String get parentControlPlaceholder =>
-      'PIN সেটআপ পরের ধাপে যোগ করা হবে। এটি শুধু ফ্যামিলি সেফটি সেটিংস সুরক্ষিত রাখবে।';
-
-  @override
-  String get parentControlPinActiveTitle => 'PIN সক্রিয় আছে';
-
-  @override
-  String get parentControlPinInactiveTitle => 'কোনো PIN সেট নেই';
-
-  @override
-  String get parentControlPinActiveBody =>
-      'সুরক্ষিত ফ্যামিলি সেফটি সেটিংস পরিবর্তন করতে এই PIN লাগবে।';
-
-  @override
-  String get parentControlPinInactiveBody =>
-      'সুরক্ষিত ফ্যামিলি সেফটি সেটিংস চালু করার আগে একটি লোকাল PIN সেট করুন।';
-
-  @override
-  String get parentControlPinScope =>
-      'এই PIN শুধু ফ্যামিলি সেফটি সেটিংস সুরক্ষিত রাখে। এটি অ্যাপের বাকি অংশ কখনো লক করে না।';
-
-  @override
-  String get parentControlCreatePinTitle => 'প্যারেন্ট কন্ট্রোল PIN তৈরি করুন';
-
-  @override
-  String get parentControlChangePinTitle =>
-      'প্যারেন্ট কন্ট্রোল PIN পরিবর্তন করুন';
-
-  @override
-  String get parentControlCurrentPin => 'বর্তমান PIN';
-
-  @override
-  String get parentControlNewPin => 'নতুন PIN';
-
-  @override
-  String get parentControlConfirmPin => 'PIN নিশ্চিত করুন';
-
-  @override
-  String get parentControlPinHint => '৪ থেকে ৮টি সংখ্যা ব্যবহার করুন।';
-
-  @override
-  String get parentControlSavePin => 'PIN সংরক্ষণ করুন';
-
-  @override
-  String get parentControlUpdatePin => 'PIN আপডেট করুন';
-
-  @override
-  String get parentControlCancel => 'বাতিল';
-
-  @override
-  String get parentControlForgotPin => 'PIN ভুলে গেছেন';
-
-  @override
-  String get parentControlResetPinTitle => 'প্যারেন্ট কন্ট্রোল PIN রিসেট করুন';
-
-  @override
-  String get parentControlResetPinInputLabel => 'DISABLE টাইপ করুন';
-
-  @override
-  String get parentControlResetPinCta => 'রিসেট করে বন্ধ করুন';
-
-  @override
-  String get parentControlPinSaved => 'প্যারেন্ট কন্ট্রোল PIN সংরক্ষণ হয়েছে।';
-
-  @override
-  String get parentControlPinChanged =>
-      'প্যারেন্ট কন্ট্রোল PIN পরিবর্তন হয়েছে।';
-
-  @override
-  String get parentControlPinReset =>
-      'PIN রিসেট হয়েছে এবং ওয়েবসাইট প্রোটেকশন বন্ধ হয়েছে।';
-
-  @override
-  String get parentControlPinInvalid => '৪ থেকে ৮ সংখ্যার একটি PIN দিন।';
-
-  @override
-  String get parentControlPinMismatch => 'PIN মিলছে না।';
-
-  @override
-  String get parentControlPinIncorrect => 'PIN সঠিক নয়।';
-
-  @override
-  String get parentControlPinLocked =>
-      'অনেকবার ভুল চেষ্টা হয়েছে। কুলডাউন শেষে আবার চেষ্টা করুন।';
-
-  @override
-  String get parentControlPinError =>
-      'প্যারেন্ট কন্ট্রোল PIN আপডেট করা যায়নি।';
-
-  @override
-  String get parentControlVerifyPinTitle => 'প্যারেন্ট কন্ট্রোল PIN দিন';
-
-  @override
-  String get parentControlVerifyPinBody =>
-      'চালিয়ে যেতে আপনার PIN নিশ্চিত করুন।';
-
-  @override
-  String get parentControlVerifyCta => 'আনলক';
-
-  @override
   String get safeSearchSetupTitle => 'অন্যান্য সেফটি গাইড';
 
   @override
@@ -437,17 +334,6 @@ class AppLocalizationsBn extends AppLocalizations {
       'এই ডিভাইসে Network settings খোলা যায়নি।';
 
   @override
-  String get activitySummaryTitle => 'সেফটি সামারি';
-
-  @override
-  String get activitySummarySubtitle =>
-      'ব্রাউজিং ইতিহাস না রেখে লোকাল প্রোটেকশন সংখ্যা দেখুন।';
-
-  @override
-  String get activitySummaryPlaceholder =>
-      'সেফটি সামারি শুধু লোকাল প্রোটেকশন সংখ্যা দেখায়।';
-
-  @override
   String get privacyExplanationTitle => 'প্রাইভেসি';
 
   @override
@@ -456,7 +342,7 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get familySafetyPrivacyExplanation =>
-      'ফ্যামিলি সেফটি ঐচ্ছিক এবং ডিফল্টভাবে বন্ধ। এই ধাপে শুধু নির্দেশনা ও প্লেসহোল্ডার স্ক্রিন যোগ করা হয়েছে। এতে কোনো VPN, Accessibility পরিবর্তন, overlay, DNS আপলোড, HTTPS interception, বা নতুন পারমিশন যোগ হয়নি।';
+      'ফ্যামিলি সেফটি ঐচ্ছিক এবং ডিফল্টভাবে বন্ধ। এটি শুধু দেখিয়ে দেয় কীভাবে আপনার ডিভাইস ও অ্যাকাউন্টে আগে থেকেই থাকা সেটিংস ব্যবহার করবেন। অ্যাপটি কোনো VPN, Accessibility সার্ভিস বা overlay ব্যবহার করে না, আপনার ব্রাউজিং পড়ে না বা আপলোড করে না, HTTPS interception করে না, এবং কোনো বাড়তি পারমিশন চায় না।';
 
   @override
   String get familySafetyNotNowCta => 'এখন নয়';
@@ -466,114 +352,9 @@ class AppLocalizationsBn extends AppLocalizations {
       'চালিয়ে যান এবং পারমিশন দিন';
 
   @override
-  String get websiteProtectionTurnOnCta => 'প্রোটেকশন চালু করুন';
-
-  @override
-  String get websiteProtectionTurnOffCta => 'প্রোটেকশন বন্ধ করুন';
-
-  @override
-  String get websiteProtectionRunningTitle => 'ওয়েবসাইট প্রোটেকশন চালু আছে';
-
-  @override
-  String get websiteProtectionRunningBody =>
-      'নির্বাচিত ক্যাটাগরি ব্লক করা হচ্ছে। বন্ধ করতে এই স্ক্রিনে ফিরে আসুন।';
-
-  @override
-  String get websiteProtectionStartFailed => 'প্রোটেকশন চালু করা যায়নি।';
-
-  @override
-  String get websiteProtectionStarted => 'ওয়েবসাইট প্রোটেকশন এখন চালু।';
-
-  @override
-  String get websiteProtectionStopped => 'ওয়েবসাইট প্রোটেকশন এখন বন্ধ।';
-
-  @override
-  String get websiteProtectionDohBannerTitle =>
-      'Private DNS একটি DoH প্রোভাইডার ব্যবহার করছে';
-
-  @override
-  String get websiteProtectionDohBannerBody =>
-      'Private DNS একটি DoH প্রোভাইডারে সেট থাকলে কিছু কোয়েরি ফিল্টার করা যায় না। সবচেয়ে ভালো ফলাফলের জন্য সিস্টেম সেটিংসে Private DNS Off করুন।';
-
-  @override
-  String get websiteProtectionOpenNetworkSettings => 'নেটওয়ার্ক সেটিংস খুলুন';
-
-  @override
   String get websiteProtectionLimitsTitle => 'ওয়েবসাইট প্রোটেকশনের সীমাবদ্ধতা';
 
   @override
   String get websiteProtectionLimitsBullets =>
-      '• Firefox বা Brave-এর মতো ব্রাউজারে HTTPS DNS (DoH) ফিল্টার করা যায় না।\n• হার্ডকোডেড DoH থাকা কিছু অ্যাপ ফিল্টার করা যায় না।\n• Android থেকে VPN-এর বাইরে রাখা অ্যাপ বা অন্য নেটওয়ার্কে চলা অ্যাপ ফিল্টার হয় না।\n• Wi-Fi বা মোবাইল ডেটা বন্ধ করলে ফিল্টারিং বন্ধ হয়।\nএটি একটি সহায়ক সুরক্ষা, পূর্ণ গ্যারান্টি নয়।';
-
-  @override
-  String get activitySummaryEmpty =>
-      'এখনো কোনো ওয়েবসাইট ব্লক নেই। প্রোটেকশন কোনো ক্যাটাগরি ব্লক করলে সংখ্যা এখানে আসবে।';
-
-  @override
-  String get activitySummaryClearCta => 'সামারি মুছুন';
-
-  @override
-  String get activitySummaryClearedSnack => 'সেফটি সামারি মুছে ফেলা হয়েছে।';
-
-  @override
-  String activitySummaryRangeLabel(int days) {
-    return 'শেষ $days দিন';
-  }
-
-  @override
-  String get activitySummaryWebsiteBlocksToday => 'আজকের ওয়েবসাইট ব্লক';
-
-  @override
-  String get activitySummaryShortVideoBlocksToday => 'আজকের শর্ট-ভিডিও ব্লক';
-
-  @override
-  String get activitySummaryPrivacyNote =>
-      'সেফটি সামারি শুধু লোকাল প্রোটেকশন সংখ্যা সংরক্ষণ করে। এটি ওয়েবসাইট, সার্চ টার্ম, বা পূর্ণ অ্যাপ ব্যবহারের ইতিহাস সংরক্ষণ করে না।';
-
-  @override
-  String get activitySummaryCategoryAdult => 'অ্যাডাল্ট কনটেন্ট';
-
-  @override
-  String get activitySummaryCategoryGambling => 'জুয়া';
-
-  @override
-  String get activitySummaryCategoryProxyBypass => 'Proxy / DNS bypass';
-
-  @override
-  String activitySummaryBlockedCount(int count) {
-    return '$countটি ব্লক করা হয়েছে';
-  }
-
-  @override
-  String get activitySummaryClearConfirmTitle => 'সামারি মুছবেন?';
-
-  @override
-  String get activitySummaryClearConfirmBody =>
-      'ডিভাইসে রাখা সব সংখ্যা মুছে যাবে। এই কাজ ফিরিয়ে আনা যাবে না।';
-
-  @override
-  String get activitySummaryClearConfirmCta => 'মুছুন';
-
-  @override
-  String get activitySummaryCancelCta => 'বাতিল';
-
-  @override
-  String get activitySummaryExportCta => 'CSV ফাইলে এক্সপোর্ট করুন';
-
-  @override
-  String get activitySummaryExportNothing =>
-      'এখনো এক্সপোর্ট করার মতো সংখ্যা নেই।';
-
-  @override
-  String get activitySummaryExportSuccess =>
-      'অ্যাক্টিভিটি সামারি এক্সপোর্ট হয়েছে।';
-
-  @override
-  String get activitySummaryExportFailed =>
-      'অ্যাক্টিভিটি সামারি এক্সপোর্ট করা যায়নি।';
-
-  @override
-  String activitySummaryRetentionNote(int days) {
-    return '$days দিনের পুরোনো সংখ্যা স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়।';
-  }
+      '• Android-এর Private DNS সেটিংসে ফ্যামিলি DNS সার্ভার সেট থাকা অবস্থায়ই কেবল ফিল্টারিং কাজ করে।\n• Firefox বা Brave-এর মতো ব্রাউজারে নিজস্ব এনক্রিপ্টেড DNS (DoH) চালু থাকলে তা এড়িয়ে যায়।\n• হার্ডকোডেড DNS সার্ভার থাকা অ্যাপ ফিল্টার করা যায় না।\n• অন্য নেটওয়ার্ক, কোনো VPN অ্যাপ, বা ডিভাইসের অন্য ইউজার প্রোফাইল দিয়ে এড়ানো সম্ভব।\n• যে কেউ Android Settings খুলতে পারলে এটি বন্ধ করে দিতে পারে।\nএটি একটি সহায়ক সুরক্ষা, পূর্ণ গ্যারান্টি নয়।';
 }

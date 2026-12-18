@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/locale_text.dart';
 import '../../models/ayat_model.dart';
@@ -9,10 +8,7 @@ import '../../services/bookmark_service.dart';
 class AyatDetailScreen extends StatefulWidget {
   final AyatModel ayat;
 
-  const AyatDetailScreen({
-    super.key,
-    required this.ayat,
-  });
+  const AyatDetailScreen({super.key, required this.ayat});
 
   @override
   State<AyatDetailScreen> createState() => _AyatDetailScreenState();
@@ -52,7 +48,10 @@ class _AyatDetailScreenState extends State<AyatDetailScreen> {
         SnackBar(
           content: Text(
             isNowBookmarked
-                ? context.tr(bn: 'বুকমার্কে যুক্ত হয়েছে', en: 'Added to bookmarks')
+                ? context.tr(
+                    bn: 'বুকমার্কে যুক্ত হয়েছে',
+                    en: 'Added to bookmarks',
+                  )
                 : context.tr(
                     bn: 'বুকমার্ক থেকে সরানো হয়েছে',
                     en: 'Removed from bookmarks',
@@ -68,7 +67,8 @@ class _AyatDetailScreenState extends State<AyatDetailScreen> {
   void _shareAyat() async {
     final locale = Localizations.localeOf(context);
     try {
-      final shareText = '''
+      final shareText =
+          '''
 ${widget.ayat.getTitle(locale)}
 
 ${widget.ayat.arabicText}
@@ -80,10 +80,7 @@ ${context.tr(bn: 'অর্থ', en: 'Meaning')}: ${widget.ayat.getMeaning(local
 ${context.tr(bn: 'সূত্র', en: 'Reference')}: ${widget.ayat.reference}
 ''';
 
-      await Share.share(
-        shareText,
-        subject: widget.ayat.getTitle(locale),
-      );
+      await Share.share(shareText, subject: widget.ayat.getTitle(locale));
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -105,7 +102,8 @@ ${context.tr(bn: 'সূত্র', en: 'Reference')}: ${widget.ayat.reference}
   void _copyToClipboard() async {
     final locale = Localizations.localeOf(context);
     try {
-      final copyText = '''
+      final copyText =
+          '''
 ${widget.ayat.arabicText}
 
 ${widget.ayat.getMeaning(locale)}
@@ -132,10 +130,7 @@ ${widget.ayat.getMeaning(locale)}
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.tr(
-                bn: 'কপি করতে সমস্যা হয়েছে',
-                en: 'Failed to copy',
-              ),
+              context.tr(bn: 'কপি করতে সমস্যা হয়েছে', en: 'Failed to copy'),
             ),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 2),
@@ -244,7 +239,8 @@ ${widget.ayat.getMeaning(locale)}
                       widget.ayat.arabicText,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.rtl,
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: 'Amiri',
                         fontSize: 28,
                         fontWeight: FontWeight.w500,
                         height: 2.0,
@@ -309,7 +305,10 @@ ${widget.ayat.getMeaning(locale)}
                   const SizedBox(height: 24),
                   const Divider(thickness: 1.5),
                   const SizedBox(height: 24),
-                  _buildSectionHeader(context.tr(bn: 'অর্থ', en: 'Meaning'), Icons.translate),
+                  _buildSectionHeader(
+                    context.tr(bn: 'অর্থ', en: 'Meaning'),
+                    Icons.translate,
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -329,7 +328,9 @@ ${widget.ayat.getMeaning(locale)}
                       style: TextStyle(
                         fontSize: 19,
                         height: 1.8,
-                        color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                        color:
+                            Theme.of(context).textTheme.bodyLarge?.color ??
+                            Colors.black87,
                       ),
                     ),
                   ),
@@ -365,11 +366,14 @@ ${widget.ayat.getMeaning(locale)}
                           icon: const Icon(Icons.copy),
                           label: Text(context.tr(bn: 'কপি', en: 'Copy')),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Theme.of(context).brightness == Brightness.dark
+                            foregroundColor:
+                                Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFF90CAF9)
                                 : const Color(0xFF1565C0),
                             side: BorderSide(
-                              color: Theme.of(context).brightness == Brightness.dark
+                              color:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
                                   ? const Color(0xFF90CAF9)
                                   : const Color(0xFF1565C0),
                               width: 2,
@@ -388,7 +392,8 @@ ${widget.ayat.getMeaning(locale)}
                           icon: const Icon(Icons.share),
                           label: Text(context.tr(bn: 'শেয়ার', en: 'Share')),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Theme.of(context).brightness == Brightness.dark
+                            backgroundColor:
+                                Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFF0D47A1)
                                 : const Color(0xFF1565C0),
                             foregroundColor: Colors.white,

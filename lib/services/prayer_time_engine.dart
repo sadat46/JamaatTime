@@ -85,13 +85,13 @@ class PrayerTimeEngine {
   }
 
   /// Get calculation parameters based on [LocationConfig].
-  CalculationParameters getCalculationParametersForConfig(LocationConfig config) {
+  CalculationParameters getCalculationParametersForConfig(
+    LocationConfig config,
+  ) {
     CalculationParameters params = config.getCalculationParameters();
 
     if (config.country == Country.saudiArabia) {
-      if (_isRamadan()) {
-        params.adjustments = {'isha': 30};
-      }
+      // Ramadan's +30 min Isha is applied per date in [parametersForDate].
     } else if (config.country == Country.bangladesh) {
       params.adjustments = Map.from(AppConstants.defaultAdjustments);
     } else {
@@ -101,8 +101,31 @@ class PrayerTimeEngine {
     return params;
   }
 
-  bool _isRamadan() {
-    return HijriDateConverter.isRamadan(DateTime.now());
+  /// Parameters to use for prayer times on [date].
+  ///
+  /// Umm al-Qura (Saudi) Isha moves from 90 to 120 minutes after Maghrib in
+  /// Ramadan. That depends on the date being calculated, not on today: the
+  /// 7-day notification horizon, widget ring and calendar all cross Ramadan's
+  /// first and last days. Every other method is returned unchanged.
+  CalculationParameters parametersForDate(
+    CalculationParameters base,
+    DateTime date,
+  ) {
+    if (base.method != 'UmmAlQura') return base;
+    final adjustments = Map<dynamic, dynamic>.of(base.adjustments);
+    adjustments['isha'] = HijriDateConverter.isRamadan(date) ? 30 : 0;
+    // Not copyWith: adhan_dart's copyWith drops ishaInterval.
+    return CalculationParameters(
+      method: base.method,
+      fajrAngle: base.fajrAngle,
+      ishaAngle: base.ishaAngle,
+      ishaInterval: base.ishaInterval,
+      maghribAngle: base.maghribAngle,
+      highLatitudeRule: base.highLatitudeRule,
+      madhab: base.madhab,
+      adjustments: adjustments,
+      methodAdjustments: Map<dynamic, dynamic>.of(base.methodAdjustments),
+    );
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -118,7 +141,7 @@ class PrayerTimeEngine {
     return PrayerTimes(
       coordinates: coordinates,
       date: date,
-      calculationParameters: parameters,
+      calculationParameters: parametersForDate(parameters, date),
       precision: true,
     );
   }
@@ -150,7 +173,11 @@ class PrayerTimeEngine {
     required DateTime now,
     required DateTime selectedDate,
   }) {
-    final selectedDateOnly = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    final selectedDateOnly = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+    );
     final todayOnly = DateTime(now.year, now.month, now.day);
 
     if (selectedDateOnly.isBefore(todayOnly)) return 'Isha';
@@ -196,11 +223,7 @@ class PrayerTimeEngine {
     required Map<String, DateTime?> times,
     required DateTime now,
   }) {
-    return _getLastPassedPrayer(
-      order: periodOrder,
-      times: times,
-      now: now,
-    );
+    return _getLastPassedPrayer(order: periodOrder, times: times, now: now);
   }
 
   /// Returns the last *main* prayer (5-prayer order, no Sunrise) whose time
@@ -212,11 +235,7 @@ class PrayerTimeEngine {
     required Map<String, DateTime?> times,
     required DateTime now,
   }) {
-    return _getLastPassedPrayer(
-      order: mainPrayerOrder,
-      times: times,
-      now: now,
-    );
+    return _getLastPassedPrayer(order: mainPrayerOrder, times: times, now: now);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -244,11 +263,7 @@ class PrayerTimeEngine {
     required Map<String, DateTime?> times,
     required DateTime now,
   }) {
-    return _getNextUpcomingPrayer(
-      order: periodOrder,
-      times: times,
-      now: now,
-    );
+    return _getNextUpcomingPrayer(order: periodOrder, times: times, now: now);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -274,7 +289,7 @@ class PrayerTimeEngine {
     final tomorrowPrayerTimes = PrayerTimes(
       coordinates: coordinates,
       date: tomorrow,
-      calculationParameters: params,
+      calculationParameters: parametersForDate(params, tomorrow),
       precision: true,
     );
     final tomorrowFajr = tomorrowPrayerTimes.fajr;
@@ -306,7 +321,7 @@ class PrayerTimeEngine {
     final tomorrowPrayerTimes = PrayerTimes(
       coordinates: coordinates,
       date: tomorrow,
-      calculationParameters: params,
+      calculationParameters: parametersForDate(params, tomorrow),
       precision: true,
     );
     final tomorrowFajr = tomorrowPrayerTimes.fajr;
@@ -324,7 +339,11 @@ class PrayerTimeEngine {
     required DateTime now,
     required DateTime selectedDate,
   }) {
-    final selectedDateOnly = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    final selectedDateOnly = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+    );
     final todayOnly = DateTime(now.year, now.month, now.day);
 
     if (selectedDateOnly.isBefore(todayOnly)) {
@@ -342,8 +361,18 @@ class PrayerTimeEngine {
 
   String _getMonthName(int month) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return months[month - 1];
   }
@@ -372,27 +401,33 @@ class PrayerTimeEngine {
     final windows = <ForbiddenWindow>[];
 
     if (pt.sunrise != null) {
-      windows.add(ForbiddenWindow(
-        name: 'After Sunrise',
-        start: pt.sunrise!,
-        end: pt.sunrise!.add(const Duration(minutes: 15)),
-      ));
+      windows.add(
+        ForbiddenWindow(
+          name: 'After Sunrise',
+          start: pt.sunrise!,
+          end: pt.sunrise!.add(const Duration(minutes: 15)),
+        ),
+      );
     }
 
     if (pt.dhuhr != null) {
-      windows.add(ForbiddenWindow(
-        name: 'Zawal (Zenith)',
-        start: pt.dhuhr!.subtract(const Duration(minutes: 5)),
-        end: pt.dhuhr!.add(const Duration(minutes: 5)),
-      ));
+      windows.add(
+        ForbiddenWindow(
+          name: 'Zawal (Zenith)',
+          start: pt.dhuhr!.subtract(const Duration(minutes: 5)),
+          end: pt.dhuhr!.add(const Duration(minutes: 5)),
+        ),
+      );
     }
 
     if (pt.maghrib != null) {
-      windows.add(ForbiddenWindow(
-        name: 'Before Sunset',
-        start: pt.maghrib!.subtract(const Duration(minutes: 15)),
-        end: pt.maghrib!,
-      ));
+      windows.add(
+        ForbiddenWindow(
+          name: 'Before Sunset',
+          start: pt.maghrib!.subtract(const Duration(minutes: 15)),
+          end: pt.maghrib!,
+        ),
+      );
     }
 
     return windows;

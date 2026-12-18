@@ -19,6 +19,7 @@ void main() {
         isWebOverride: false,
         idTokenProvider: () =>
             throw StateError('token should not be requested'),
+        firebaseReadyProvider: () async => true,
         pluginCaller: (name, data, region) async {
           calledName = name;
           calledData = data;
@@ -44,6 +45,7 @@ void main() {
       targetPlatformOverride: TargetPlatform.windows,
       isWebOverride: false,
       idTokenProvider: () async => 'id-token',
+      firebaseReadyProvider: () async => true,
       httpClient: MockClient((request) async {
         capturedRequest = request;
         return http.Response(
@@ -80,6 +82,7 @@ void main() {
       targetPlatformOverride: TargetPlatform.windows,
       isWebOverride: false,
       idTokenProvider: () async => 'id-token',
+      firebaseReadyProvider: () async => true,
       httpClient: MockClient((_) async {
         return http.Response(
           jsonEncode(<String, dynamic>{
@@ -108,6 +111,7 @@ void main() {
       targetPlatformOverride: TargetPlatform.windows,
       isWebOverride: false,
       idTokenProvider: () async => null,
+      firebaseReadyProvider: () async => true,
       httpClient: MockClient((_) async {
         throw StateError('HTTP should not run without a token');
       }),

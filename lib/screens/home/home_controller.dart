@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/app_locale_controller.dart';
 import '../../core/constants.dart';
+import '../../core/timezone_bootstrap.dart';
 import '../../features/notice_board/data/notice_model.dart';
 import '../../features/notice_board/data/notice_read_state_service.dart';
 import '../../features/notice_board/data/notice_repository.dart';
@@ -17,6 +19,7 @@ import '../../services/jamaat_service.dart';
 import '../../services/local_jamaat_service.dart';
 import '../../services/location_config_service.dart';
 import '../../services/location_service.dart';
+import '../../services/notifications/notification_ids.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../services/notifications/reminders/jamaat_schedule_cache.dart';
 import '../../services/notifications/reminders/jamaat_schedule_cache_writer.dart';
@@ -157,6 +160,8 @@ class HomeController extends ChangeNotifier {
   bool _isDisposed = false;
   bool _initialized = false;
   bool _hydratedFromCache = false;
+  // Assume granted until checked so the Home warning never flashes on start.
+  bool _exactAlarmsGranted = true;
   String _madhab = 'hanafi';
   Future<bool>? _hydrateFuture;
   Map<String, DateTime?>? _hydratedTimes;
@@ -183,6 +188,7 @@ class HomeController extends ChangeNotifier {
   String? get jamaatError => _jamaatError;
   DateTime? get lastJamaatUpdate => _lastJamaatUpdate;
   DateTime get selectedDate => _selectedDate;
+
   /// Jamaat-side city selection (the home-screen mosque dropdown). Prayer
   /// location is independent and read from `_prayerLocation`.
   String? get selectedCity => _jamaatLocation.city;
@@ -194,6 +200,7 @@ class HomeController extends ChangeNotifier {
   int get bangladeshHijriOffsetDays => _bangladeshHijriOffsetDays;
   List<PrayerRowData> get prayerTableData => _prayerTableData;
   bool get shouldRunHomeTimer => _isHomeActive && _appLifecycleActive;
+  bool get exactAlarmsGranted => _exactAlarmsGranted;
 
   Stream<NoticeModel?> watchLatestNotice() => noticeRepository.watchLatest();
 
@@ -250,6 +257,7 @@ class HomeController extends ChangeNotifier {
 
     unawaited(_scheduleNotificationsIfNeeded());
     _syncHomeTimer();
+    unawaited(refreshExactAlarmStatus());
 
     _settingsSubscription = _settingsService.onSettingsChanged.listen((
       _,
@@ -262,6 +270,7 @@ class HomeController extends ChangeNotifier {
         selectedDate: _selectedDate,
         prayerTimes: _times,
         tomorrowPrayerTimes: _computeTomorrowPrayerTimes(),
+        dailyPrayerTimes: _computeHorizonPrayerTimes(),
         jamaatTimes: _jamaatTimes,
         jamaatLocation: _jamaatLocation,
         currentPlaceName: _currentPlaceName,
@@ -325,7 +334,10 @@ class HomeController extends ChangeNotifier {
     _prayerTimes = PrayerTimes(
       coordinates: coords,
       date: _selectedDate,
-      calculationParameters: params,
+      calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+        params,
+        _selectedDate,
+      ),
       precision: true,
     );
     _computePrayerTableData();
@@ -348,8 +360,10 @@ class HomeController extends ChangeNotifier {
 
     if (prayerLocation != null) {
       locationConfig = prayerLocation.toLocationConfig();
-      coordinates =
-          Coordinates(prayerLocation.latitude, prayerLocation.longitude);
+      coordinates = Coordinates(
+        prayerLocation.latitude,
+        prayerLocation.longitude,
+      );
       currentPlaceName = prayerLocation.locationName;
     }
 
@@ -390,9 +404,7 @@ class HomeController extends ChangeNotifier {
       _params = PrayerTimeEngine.instance.getCalculationParametersForConfig(
         config,
       );
-      if (config.country == Country.bangladesh) {
-        _params!.madhab = _madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-      }
+      _params!.madhab = _madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
     } else {
       _params = null;
     }
@@ -513,6 +525,10 @@ class HomeController extends ChangeNotifier {
     }
     final wasActive = _appLifecycleActive;
     _appLifecycleActive = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed && _initialized) {
+      // The user may be returning from the system "Alarms & reminders" page.
+      unawaited(refreshExactAlarmStatus());
+    }
     if (wasActive != _appLifecycleActive) {
       _syncHomeTimer();
       if (shouldRunHomeTimer) {
@@ -520,6 +536,29 @@ class HomeController extends ChangeNotifier {
       }
       _notify();
     }
+  }
+
+  /// Re-reads the exact-alarm permission. When it has just been granted, every
+  /// reminder is re-armed: alarms set while it was missing were scheduled
+  /// inexact and Doze can deliver them well after the jamaat has started.
+  Future<void> refreshExactAlarmStatus() async {
+    if (_isDisposed || !Platform.isAndroid) return;
+    final granted = await _notificationService.refreshExactAlarmsAvailable();
+    if (_isDisposed) return;
+    final wasGranted = _exactAlarmsGranted;
+    _exactAlarmsGranted = granted;
+    if (wasGranted == granted) return;
+    _notify();
+    if (granted) {
+      _notificationScheduler.invalidate();
+      await _scheduleNotificationsIfNeeded();
+    }
+  }
+
+  Future<void> requestExactAlarmPermission() async {
+    if (_isDisposed || !Platform.isAndroid) return;
+    await _notificationService.requestExactAlarmsPermission();
+    await refreshExactAlarmStatus();
   }
 
   /// User picked a Jamaat mosque (server-mosque source). Writes only Jamaat
@@ -624,8 +663,9 @@ class HomeController extends ChangeNotifier {
     if (showLoading) _notify();
 
     try {
-      final todayTimes =
-          await _localJamaatService.getEffectiveTimesForDate(_selectedDate);
+      final todayTimes = await _localJamaatService.getEffectiveTimesForDate(
+        _selectedDate,
+      );
       if (_isDisposed) return;
 
       if (todayTimes == null) {
@@ -646,9 +686,9 @@ class HomeController extends ChangeNotifier {
       // CSV/settings page".
       final maghribJamaatTime = PrayerAuxCalculator.instance
           .calculateMaghribJamaatTime(
-        maghribPrayerTime: _times['Maghrib'],
-        selectedCity: _jamaatLocation.city,
-      );
+            maghribPrayerTime: _times['Maghrib'],
+            selectedCity: _jamaatLocation.city,
+          );
       if (maghribJamaatTime != '-') {
         completeJamaatTimes['maghrib'] = maghribJamaatTime;
       }
@@ -668,8 +708,9 @@ class HomeController extends ChangeNotifier {
 
       // Prefetch tomorrow so reminders cover the day rollover window.
       final tomorrow = _selectedDate.add(const Duration(days: 1));
-      final tomorrowTimes =
-          await _localJamaatService.getEffectiveTimesForDate(tomorrow);
+      final tomorrowTimes = await _localJamaatService.getEffectiveTimesForDate(
+        tomorrow,
+      );
       if (_isDisposed) return;
       Map<String, dynamic>? tomorrowJamaat;
       if (tomorrowTimes != null) {
@@ -677,9 +718,9 @@ class HomeController extends ChangeNotifier {
         final tomorrowMaghribPrayer = _computeTomorrowPrayerTimes()?['Maghrib'];
         final tomorrowMaghribJamaat = PrayerAuxCalculator.instance
             .calculateMaghribJamaatTime(
-          maghribPrayerTime: tomorrowMaghribPrayer,
-          selectedCity: _jamaatLocation.city,
-        );
+              maghribPrayerTime: tomorrowMaghribPrayer,
+              selectedCity: _jamaatLocation.city,
+            );
         if (tomorrowMaghribJamaat != '-') {
           tomorrowJamaat['maghrib'] = tomorrowMaghribJamaat;
         }
@@ -695,6 +736,7 @@ class HomeController extends ChangeNotifier {
       unawaited(
         _scheduleNotificationsIfNeeded(tomorrowJamaatTimes: tomorrowJamaat),
       );
+      unawaited(_prefetchHorizonJamaat());
     } catch (_) {
       if (_isDisposed) return;
       _isLoadingJamaat = false;
@@ -730,6 +772,8 @@ class HomeController extends ChangeNotifier {
         position.longitude,
       );
       if (_isDisposed) return null;
+      final deviceZone = await resolveDeviceTimeZone();
+      if (_isDisposed) return null;
       final country = _locationConfigService.detectCountryFromCoordinates(
         position.latitude,
         position.longitude,
@@ -747,6 +791,7 @@ class HomeController extends ChangeNotifier {
                 place ?? 'Current Location',
                 position.latitude,
                 position.longitude,
+                timezone: deviceZone,
               );
       } else if (country == Country.bangladesh) {
         // Bangladesh GPS uses the Bangladesh prayer calc method/timezone but
@@ -755,8 +800,7 @@ class HomeController extends ChangeNotifier {
           cityName: place ?? 'Current Location',
           country: Country.bangladesh,
           timezone: 'Asia/Dhaka',
-          calculationMethodType:
-              PrayerCalculationMethodType.muslimWorldLeague,
+          calculationMethodType: PrayerCalculationMethodType.muslimWorldLeague,
           latitude: position.latitude,
           longitude: position.longitude,
         );
@@ -765,6 +809,7 @@ class HomeController extends ChangeNotifier {
           place ?? 'Current Location',
           position.latitude,
           position.longitude,
+          timezone: deviceZone,
         );
       }
 
@@ -774,12 +819,10 @@ class HomeController extends ChangeNotifier {
       _params = PrayerTimeEngine.instance.getCalculationParametersForConfig(
         newConfig,
       );
-      if (newConfig.country == Country.bangladesh) {
-        final madhab = await _settingsService.getMadhab();
-        if (_isDisposed) return null;
-        _madhab = madhab;
-        _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-      }
+      final madhab = await _settingsService.getMadhab();
+      if (_isDisposed) return null;
+      _madhab = madhab;
+      _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
 
       // Persist prayer location only — never touches Jamaat state.
       _prayerLocation = PrayerLocation(
@@ -968,13 +1011,15 @@ class HomeController extends ChangeNotifier {
       // No prayer location set yet — nothing to compute. UI shows empty state.
       return;
     }
-    final coords =
-        _coords ?? Coordinates(config.latitude, config.longitude);
+    final coords = _coords ?? Coordinates(config.latitude, config.longitude);
 
     _prayerTimes = PrayerTimes(
       coordinates: coords,
       date: _selectedDate,
-      calculationParameters: _params!,
+      calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+        _params!,
+        _selectedDate,
+      ),
       precision: true,
     );
     _times = PrayerTimeEngine.instance.createPrayerTimesMap(_prayerTimes!);
@@ -1071,9 +1116,7 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> _loadMadhab() async {
-    if (_locationConfig == null ||
-        _locationConfig!.country != Country.bangladesh ||
-        _params == null) {
+    if (_locationConfig == null || _params == null) {
       return;
     }
 
@@ -1081,10 +1124,14 @@ class HomeController extends ChangeNotifier {
     if (_isDisposed) return;
     _madhab = madhab;
     _params!.madhab = madhab == 'hanafi' ? Madhab.hanafi : Madhab.shafi;
-    if (madhab == 'hanafi') {
-      _params!.adjustments = Map.from(AppConstants.defaultAdjustments);
-    } else {
-      _params!.adjustments = {'asr': 0, 'isha': 2};
+    // The minute offsets are tuned for Bangladesh; elsewhere only the Asr
+    // shadow rule follows the madhab.
+    if (_locationConfig!.country == Country.bangladesh) {
+      if (madhab == 'hanafi') {
+        _params!.adjustments = Map.from(AppConstants.defaultAdjustments);
+      } else {
+        _params!.adjustments = {'asr': 0, 'isha': 2};
+      }
     }
     updatePrayerTimes();
   }
@@ -1105,12 +1152,43 @@ class HomeController extends ChangeNotifier {
       selectedDate: _selectedDate,
       prayerTimes: _times,
       tomorrowPrayerTimes: _computeTomorrowPrayerTimes(),
+      dailyPrayerTimes: _computeHorizonPrayerTimes(),
       jamaatTimes: _jamaatTimes,
       tomorrowJamaatTimes: tomorrowJamaatTimes,
       jamaatLocation: _jamaatLocation,
       currentPlaceName: _currentPlaceName,
       locationConfig: _locationConfig,
     );
+  }
+
+  /// Prayer times for the whole reminder horizon, indexed by day offset from
+  /// [_selectedDate]. Pure `adhan_dart` math, so computing a week costs
+  /// microseconds — and it lets reminders keep firing for days when OEM battery
+  /// management blocks the background re-arm entirely.
+  List<Map<String, DateTime?>>? _computeHorizonPrayerTimes() {
+    if (_params == null || _locationConfig == null) return null;
+    final coords =
+        _coords ??
+        Coordinates(_locationConfig!.latitude, _locationConfig!.longitude);
+    try {
+      return [
+        for (var day = 0; day < NotificationIds.horizonDays; day++)
+          PrayerTimeEngine.instance.createPrayerTimesMap(
+            PrayerTimes(
+              coordinates: coords,
+              date: _selectedDate.add(Duration(days: day)),
+              calculationParameters: PrayerTimeEngine.instance
+                  .parametersForDate(
+                    _params!,
+                    _selectedDate.add(Duration(days: day)),
+                  ),
+              precision: true,
+            ),
+          ),
+      ];
+    } catch (_) {
+      return null;
+    }
   }
 
   Map<String, DateTime?>? _computeTomorrowPrayerTimes() {
@@ -1123,13 +1201,86 @@ class HomeController extends ChangeNotifier {
       final tomorrowPrayer = PrayerTimes(
         coordinates: coords,
         date: tomorrow,
-        calculationParameters: _params!,
+        calculationParameters: PrayerTimeEngine.instance.parametersForDate(
+          _params!,
+          tomorrow,
+        ),
         precision: true,
       );
       return PrayerTimeEngine.instance.createPrayerTimesMap(tomorrowPrayer);
     } catch (_) {
       return null;
     }
+  }
+
+  /// Fills [JamaatScheduleCache] for the rest of the reminder horizon (days 2
+  /// onward; today and tomorrow are already written by the fetch/local paths).
+  ///
+  /// Without this the jamaat cache only ever held two days, so jamaat reminders
+  /// and the vibration windows derived from them still died after ~48h even
+  /// though prayer-end reminders reached a full week — measured on-device as
+  /// vibration alarms stopping at +1.5 days while notifications reached +6.4.
+  ///
+  /// Best-effort and unawaited by callers: a day that cannot be resolved is
+  /// simply left out of the cache rather than failing the whole prefetch.
+  Future<void> _prefetchHorizonJamaat() async {
+    final scope = _jamaatLocation.scopeKey;
+    if (scope == null) return;
+
+    final horizonPrayerTimes = _computeHorizonPrayerTimes();
+
+    for (var day = 2; day < NotificationIds.horizonDays; day++) {
+      if (_isDisposed) return;
+      final date = _selectedDate.add(Duration(days: day));
+
+      Map<String, dynamic>? times;
+      try {
+        switch (_jamaatLocation.source) {
+          case JamaatSource.serverMosque:
+            final city = _jamaatLocation.city;
+            if (city == null || city.isEmpty) return;
+            final fetched = await _jamaatService.getJamaatTimes(
+              city: city,
+              date: date,
+            );
+            times = fetched == null ? null : Map<String, dynamic>.from(fetched);
+          case JamaatSource.local:
+            final local = await _localJamaatService.getEffectiveTimesForDate(
+              date,
+            );
+            times = local?.toJamaatMap();
+          case JamaatSource.none:
+            return;
+        }
+      } catch (_) {
+        continue;
+      }
+      if (_isDisposed) return;
+      if (times == null) continue;
+
+      final maghribJamaat = PrayerAuxCalculator.instance
+          .calculateMaghribJamaatTime(
+            maghribPrayerTime:
+                (horizonPrayerTimes != null && day < horizonPrayerTimes.length)
+                ? horizonPrayerTimes[day]['Maghrib']
+                : null,
+            selectedCity: _jamaatLocation.city,
+          );
+      if (maghribJamaat != '-') {
+        times['maghrib'] = maghribJamaat;
+      }
+
+      await _jamaatScheduleCacheWriter.writeForDate(
+        scope: scope,
+        date: date,
+        jamaatTimes: times,
+      );
+    }
+
+    if (_isDisposed) return;
+    // Re-arm now that later days exist in the cache.
+    _notificationScheduler.invalidate();
+    await _scheduleNotificationsIfNeeded();
   }
 
   Future<void> _fetchAndCacheTomorrowJamaat(String city) async {
@@ -1158,6 +1309,7 @@ class HomeController extends ChangeNotifier {
       if (_isDisposed || !wroteCache) return;
       _notificationScheduler.invalidate();
       unawaited(_scheduleNotificationsIfNeeded(tomorrowJamaatTimes: complete));
+      unawaited(_prefetchHorizonJamaat());
     } catch (_) {
       // Best-effort prefetch.
     }
@@ -1212,8 +1364,7 @@ class HomeController extends ChangeNotifier {
       };
 
       var jamaatStr = '-';
-      if (name == 'Maghrib' &&
-          _jamaatLocation.source != JamaatSource.none) {
+      if (name == 'Maghrib' && _jamaatLocation.source != JamaatSource.none) {
         jamaatStr = PrayerAuxCalculator.instance.calculateMaghribJamaatTime(
           maghribPrayerTime: _times['Maghrib'],
           selectedCity: _jamaatLocation.city,

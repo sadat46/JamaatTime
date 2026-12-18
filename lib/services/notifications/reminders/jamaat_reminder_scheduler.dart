@@ -33,12 +33,16 @@ class JamaatReminderScheduler {
 
   static const Duration reminderOffset = Duration(minutes: 10);
 
-  /// Read today's + tomorrow's jamaat times from the persistent cache and arm
-  /// reminders for both date ranges. The home controller is responsible for
+  /// Read jamaat times for the whole horizon from the persistent cache and arm
+  /// a reminder per prayer per day. The home controller is responsible for
   /// keeping the cache fresh. Cache reads are scoped by the current Jamaat
   /// source/city via [_scopeResolver]; if no scope is active (source=none) the
   /// cache reads are skipped and only the explicitly-passed in-memory maps
   /// (if any) drive scheduling.
+  ///
+  /// [todayJamaatTimes] / [tomorrowJamaatTimes] override days 0 and 1 when the
+  /// caller already has fresher data in hand than the cache holds; every later
+  /// day always comes from the cache.
   Future<void> schedule({
     Map<String, dynamic>? todayJamaatTimes,
     Map<String, dynamic>? tomorrowJamaatTimes,
@@ -55,68 +59,72 @@ class JamaatReminderScheduler {
     try {
       location = _locationResolver();
     } catch (e) {
-      print('JT_NOTIFY jamaat_reminder location_resolve_failed $e — fallback=Asia/Dhaka');
-      location = tz.getLocation('Asia/Dhaka');
+      print(
+        'JT_NOTIFY jamaat_reminder location_resolve_failed $e — fallback=${tz.local.name}',
+      );
+      location = tz.local;
     }
 
     final strings = AppText.of(locale);
     final now = tz.TZDateTime.now(location);
     final today = DateTime(now.year, now.month, now.day);
-    final tomorrow = today.add(const Duration(days: 1));
 
     final scope = _scopeResolver();
-    Map<String, dynamic>? todayTimes = todayJamaatTimes;
-    if ((todayTimes == null || todayTimes.isEmpty) && scope != null) {
+    List<Map<String, String>?> cached = const [];
+    if (scope != null) {
       try {
-        todayTimes = await _cache.readFor(scope: scope, date: today);
+        cached = await _cache.readHorizon(
+          scope: scope,
+          startDate: today,
+          days: NotificationIds.horizonDays,
+        );
       } catch (e) {
-        print('JT_NOTIFY jamaat_reminder cache_read_today_failed $e');
-        todayTimes = null;
-      }
-    }
-    Map<String, dynamic>? tomorrowTimes = tomorrowJamaatTimes;
-    if ((tomorrowTimes == null || tomorrowTimes.isEmpty) && scope != null) {
-      try {
-        tomorrowTimes = await _cache.readFor(scope: scope, date: tomorrow);
-      } catch (e) {
-        print('JT_NOTIFY jamaat_reminder cache_read_tomorrow_failed $e');
-        tomorrowTimes = null;
+        print('JT_NOTIFY jamaat_reminder cache_read_failed $e');
       }
     }
 
-    final candidates = <NotificationReminderCandidate>[
-      ...buildCandidatesForDate(
-        todayTimes,
-        location: location,
-        now: now,
-        targetDate: today,
-        idMap: NotificationIds.jamaatReminders,
-      ),
-      ...buildCandidatesForDate(
-        tomorrowTimes,
-        location: location,
-        now: now,
-        targetDate: tomorrow,
-        idMap: NotificationIds.jamaatRemindersTomorrow,
-      ),
-    ];
+    final candidates = <NotificationReminderCandidate>[];
+    var daysWithData = 0;
+
+    for (var day = 0; day < NotificationIds.horizonDays; day++) {
+      final date = today.add(Duration(days: day));
+
+      // Days 0 and 1 accept a caller-supplied override; the rest are cache-only.
+      Map<String, dynamic>? times = switch (day) {
+        0 => todayJamaatTimes,
+        1 => tomorrowJamaatTimes,
+        _ => null,
+      };
+      if (times == null || times.isEmpty) {
+        times = day < cached.length ? cached[day] : null;
+      }
+      if (times != null && times.isNotEmpty) daysWithData++;
+
+      candidates.addAll(
+        buildCandidatesForDate(
+          times,
+          location: location,
+          now: now,
+          targetDate: date,
+          idMap: NotificationIds.jamaatMapFor(day),
+        ),
+      );
+    }
 
     print(
       'JT_NOTIFY jamaat_reminder candidates=${candidates.length} '
-      'today=${todayTimes != null} tomorrow=${tomorrowTimes != null} '
-      'today_keys=${todayTimes?.keys.toList()} tomorrow_keys=${tomorrowTimes?.keys.toList()}',
+      'days_with_data=$daysWithData/${NotificationIds.horizonDays} scope=$scope',
     );
     developer.log(
       'JT_NOTIFY jamaat_reminder candidates=${candidates.length} '
-      'today=${todayTimes != null} tomorrow=${tomorrowTimes != null}',
+      'days_with_data=$daysWithData/${NotificationIds.horizonDays}',
       name: 'NotificationService',
     );
 
-    if (candidates.isEmpty &&
-        (todayTimes != null || tomorrowTimes != null)) {
+    if (candidates.isEmpty && daysWithData > 0) {
       print(
         'JT_NOTIFY jamaat_reminder zero_candidates_despite_data '
-        'today=$todayTimes tomorrow=$tomorrowTimes now=$now',
+        'days_with_data=$daysWithData now=$now',
       );
     }
 

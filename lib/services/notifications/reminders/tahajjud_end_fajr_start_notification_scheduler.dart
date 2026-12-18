@@ -8,6 +8,7 @@ import '../../settings_service.dart';
 import '../notification_ids.dart';
 import '../notification_localization.dart';
 import '../notification_schedule_gateway.dart';
+import 'notification_reminder_candidate.dart';
 
 class TahajjudEndFajrStartNotificationScheduler {
   TahajjudEndFajrStartNotificationScheduler({
@@ -25,16 +26,21 @@ class TahajjudEndFajrStartNotificationScheduler {
   final Future<Locale> Function() _localeResolver;
   final tz.Location Function() _locationResolver;
 
+  /// Arms one fajr-voice notification per upcoming Fajr across the horizon.
+  /// [dailyPrayerTimes] is indexed by day offset from today; when omitted it
+  /// degrades to the today/tomorrow pair so older call sites keep working.
   Future<void> schedule({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) async {
     try {
       final enabled = await _settingsService.getFajrVoiceNotificationEnabled();
 
       if (!enabled) {
-        await _scheduleGateway.cancel(NotificationIds.fajrVoice);
-        await _scheduleGateway.cancel(NotificationIds.fajrVoiceTomorrow);
+        for (final id in NotificationIds.allFajrVoiceIds) {
+          await _scheduleGateway.cancel(id);
+        }
         developer.log(
           'JT_NOTIFY fajr_voice skipped reason=disabled',
           name: 'NotificationService',
@@ -48,54 +54,44 @@ class TahajjudEndFajrStartNotificationScheduler {
       final strings = AppText.of(locale);
       final prayerLabel = localizedPrayerName(locale, 'Fajr');
 
-      final todayFajr = todayPrayerTimes['Fajr'];
-      final tomorrowFajr = tomorrowPrayerTimes?['Fajr'];
+      final days = resolveDailyPrayerTimes(
+        todayPrayerTimes: todayPrayerTimes,
+        tomorrowPrayerTimes: tomorrowPrayerTimes,
+        dailyPrayerTimes: dailyPrayerTimes,
+      );
 
-      final todayFajrLocal = todayFajr == null
-          ? null
-          : tz.TZDateTime.from(todayFajr, location);
-      final tomorrowFajrLocal = tomorrowFajr == null
-          ? null
-          : tz.TZDateTime.from(tomorrowFajr, location);
+      // Slots are filled by chronological position among the *future* Fajrs, so
+      // slot 0 is always the next one to fire regardless of how far into today
+      // we are. Any slot left over is cancelled so a shrinking horizon can't
+      // strand a stale alarm.
+      final upcoming = <tz.TZDateTime>[];
+      for (final day in days) {
+        final fajr = day['Fajr'];
+        if (fajr == null) continue;
+        final local = tz.TZDateTime.from(fajr, location);
+        if (local.isAfter(now)) upcoming.add(local);
+      }
+      upcoming.sort();
 
-      final todayIsFuture =
-          todayFajrLocal != null && todayFajrLocal.isAfter(now);
-
-      // Primary slot: next future Fajr (today if still ahead, else tomorrow).
-      if (todayIsFuture) {
+      for (var slot = 0; slot < NotificationIds.horizonDays; slot++) {
+        final id = NotificationIds.fajrVoiceFor(slot)!;
+        if (slot >= upcoming.length) {
+          await _scheduleGateway.cancel(id);
+          continue;
+        }
         await _scheduleGateway.scheduleFajrVoice(
-          id: NotificationIds.fajrVoice,
+          id: id,
           title: strings.notification_prayerTitle(prayerLabel),
           body: strings.notification_fajrStartBody(prayerLabel),
-          scheduledTime: todayFajrLocal,
-        );
-      } else if (tomorrowFajrLocal != null && tomorrowFajrLocal.isAfter(now)) {
-        await _scheduleGateway.scheduleFajrVoice(
-          id: NotificationIds.fajrVoice,
-          title: strings.notification_prayerTitle(prayerLabel),
-          body: strings.notification_fajrStartBody(prayerLabel),
-          scheduledTime: tomorrowFajrLocal,
-        );
-      } else {
-        developer.log(
-          'JT_NOTIFY fajr_voice skipped id=${NotificationIds.fajrVoice} reason=no_future_fajr',
-          name: 'NotificationService',
+          scheduledTime: upcoming[slot],
         );
       }
 
-      // Secondary slot: only meaningful when today's Fajr is still ahead,
-      // i.e. we have a distinct tomorrow-Fajr value to arm.
-      if (todayIsFuture &&
-          tomorrowFajrLocal != null &&
-          tomorrowFajrLocal.isAfter(now)) {
-        await _scheduleGateway.scheduleFajrVoice(
-          id: NotificationIds.fajrVoiceTomorrow,
-          title: strings.notification_prayerTitle(prayerLabel),
-          body: strings.notification_fajrStartBody(prayerLabel),
-          scheduledTime: tomorrowFajrLocal,
+      if (upcoming.isEmpty) {
+        developer.log(
+          'JT_NOTIFY fajr_voice skipped reason=no_future_fajr',
+          name: 'NotificationService',
         );
-      } else {
-        await _scheduleGateway.cancel(NotificationIds.fajrVoiceTomorrow);
       }
     } catch (e) {
       developer.log(

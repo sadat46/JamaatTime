@@ -27,9 +27,19 @@ class NotificationPermissionService {
 
   Future<void> requestNotificationsPermission() async {
     if (!Platform.isAndroid) return;
-    final androidImplementation = _androidPlugin();
-    if (androidImplementation != null) {
-      await androidImplementation.requestNotificationsPermission();
+    try {
+      final androidImplementation = _androidPlugin();
+      if (androidImplementation != null) {
+        await androidImplementation.requestNotificationsPermission();
+      }
+    } catch (e) {
+      // In a headless isolate there is no Activity behind the plugin, and the
+      // native side NPEs. That must never propagate: it used to abort
+      // NotificationService._initialize and disarm every background re-arm.
+      developer.log(
+        'requestNotificationsPermission failed: $e',
+        name: 'NotificationService',
+      );
     }
   }
 

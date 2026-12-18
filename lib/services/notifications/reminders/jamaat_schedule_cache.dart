@@ -79,6 +79,26 @@ class JamaatScheduleCache {
     return null;
   }
 
+  /// Read [days] consecutive dates starting at [startDate], indexed by day
+  /// offset, decoding the backing store once instead of once per day. Missing
+  /// days come back as null.
+  Future<List<Map<String, String>?>> readHorizon({
+    required String scope,
+    required DateTime startDate,
+    required int days,
+  }) async {
+    final all = await _readAll();
+    return [
+      for (var day = 0; day < days; day++)
+        switch (all[_compositeKey(scope, startDate.add(Duration(days: day)))]) {
+          final Map entry => entry.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          ),
+          _ => null,
+        },
+    ];
+  }
+
   /// Drop every entry whose scope does not match [currentScope]. Called when
   /// the user switches Jamaat source or mosque so reminders never read stale
   /// data from the previous selection.

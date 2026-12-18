@@ -7,7 +7,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -23,16 +22,12 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
-import java.util.concurrent.TimeUnit
 
 class PrayerWidgetProvider : AppWidgetProvider() {
 
     companion object {
-        private const val TAG = "PrayerWidgetProvider"
-        private const val MAINTENANCE_INTERVAL_HOURS = 6L
+        private const val TAG = "JT_WIDGET"
 
         const val ACTION_BOUNDARY_TICK = "com.sadat.jamaattime.action.BOUNDARY_TICK"
 
@@ -40,9 +35,9 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         // to 460100 so it cannot collide with notification IDs (1101-1105,
         // 2101-2105, 3101) and stays distinct from legacy widget slots.
         private const val REQ_BOUNDARY = 460100
-        // Legacy slots kept only for cancellation on upgrade.
+        // Legacy slots kept only for cancellation on upgrade. Request code 3 is
+        // not listed: it is still live as BackgroundWork's Dart-refresh sender.
         private const val LEGACY_REQ_ALARM = 2
-        private const val LEGACY_REQ_SELF_HEAL = 3
         private const val LEGACY_REQ_BOUNDARY_PRE_460100 = 10
         private const val LEGACY_REQ_JAMAAT_BOUNDARY = 11
         private const val LEGACY_REQ_JAMAAT_OVER = 12
@@ -56,7 +51,6 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             "es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
         private const val BOUNDARY_URI = "homewidget://boundary"
 
-        private const val PREFS_NAME = "HomeWidgetPreferences"
     }
 
     override fun onUpdate(
@@ -65,9 +59,9 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = WidgetPrefs.of(context)
             val now = System.currentTimeMillis()
-            val storedRaw = readRawSchedule(prefs)
+            val storedRaw = WidgetPrefs.readRawSchedule(prefs)
             var raw = storedRaw
             val todayMidnight = WidgetState.localMidnightEpoch(now)
 
@@ -75,20 +69,24 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             if (rolledOver) {
                 Log.i(
                     TAG,
-                    "JT_WIDGET rollover_refresh requested " +
+                    "rollover_refresh requested " +
                         "lastComputeDay=${storedRaw.computeDay} todayMidnight=$todayMidnight"
                 )
                 triggerDartRefresh(context)
                 val promoted = WidgetState.promoteNextDayIfAvailable(storedRaw, todayMidnight)
                 if (promoted != null) {
                     raw = promoted
+                    // Advance the stored pointer so the ring keeps moving with
+                    // no Dart execution, and so the rollover branch does not
+                    // re-fire on every boundary tick for the rest of the day.
+                    WidgetPrefs.writePromotedDay(prefs, promoted)
                     Log.i(
                         TAG,
-                        "JT_WIDGET promoted_next_day computeDay=${promoted.computeDay} " +
+                        "promoted_next_day computeDay=${promoted.computeDay} " +
                             "fajr=${promoted.today["Fajr"] ?: 0L}"
                     )
                 } else {
-                    Log.i(TAG, "JT_WIDGET promoted_next_day unavailable")
+                    Log.i(TAG, "promoted_next_day unavailable")
                 }
             }
 
@@ -190,10 +188,15 @@ class PrayerWidgetProvider : AppWidgetProvider() {
 
             val nextMidnight = WidgetState.nextLocalMidnightEpoch(now)
             val nextBoundary = WidgetState.nextBoundaryEpoch(now, raw, nextMidnight)
+            val stale = WidgetState.isPayloadStale(now, raw, todayMidnight)
             Log.i(
                 TAG,
-                "JT_WIDGET recalculated now=$now nextBoundary=$nextBoundary " +
-                    "countdownEpoch=${state.countdownEpoch}"
+                "recalculated now=$now nextBoundary=$nextBoundary " +
+                    "countdownEpoch=${state.countdownEpoch} stale=$stale " +
+                    "ringDays=${raw.horizon.size} " +
+                    "ringFirst=${raw.horizon.firstOrNull()?.midnight ?: 0L} " +
+                    "ringLast=${raw.horizon.lastOrNull()?.midnight ?: 0L} " +
+                    "computeDay=${raw.computeDay}"
             )
             scheduleBoundaryAlarm(context, nextBoundary + 1000L)
 
@@ -214,6 +217,14 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 logd("system broadcast: $action")
                 cancelLegacyAlarms(context)
+                // A reboot clears every AlarmManager entry, and an app update
+                // can land on a device whose widget was placed long ago, so
+                // onEnabled will never fire again. Re-establish both here.
+                BackgroundWork.ensureScheduled(context)
+                // Immediate full re-arm: the vibration alarms just got wiped
+                // and only the owned RearmWorker engine can restore them —
+                // waiting up to 12h for the periodic chain is too long.
+                BackgroundWork.runRearmNow(context)
                 triggerDartRefresh(context)
                 updateAllWidgets(context)
             }
@@ -225,7 +236,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 updateAllWidgets(context)
             }
             ACTION_BOUNDARY_TICK -> {
-                Log.i(TAG, "JT_WIDGET fired")
+                Log.i(TAG, "fired")
                 logd("BOUNDARY_TICK received")
                 updateAllWidgets(context)
             }
@@ -235,27 +246,17 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         logd("widget enabled")
-        try {
-            val req = PeriodicWorkRequest.Builder(
-                WidgetMaintenanceWorker::class.java,
-                MAINTENANCE_INTERVAL_HOURS,
-                TimeUnit.HOURS,
-            ).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "widget_maintenance",
-                ExistingPeriodicWorkPolicy.KEEP,
-                req,
-            )
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to enqueue maintenance worker", t)
-        }
+        BackgroundWork.ensureScheduled(context)
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         cancelBoundaryAlarm(context)
         cancelLegacyAlarms(context)
-        WorkManager.getInstance(context).cancelUniqueWork("widget_maintenance")
+        // Only the widget repaint work stops with the last widget; the daily
+        // re-arm keeps running because notifications outlive the widget.
+        WorkManager.getInstance(context)
+            .cancelUniqueWork(BackgroundWork.WIDGET_MAINTENANCE_WORK)
         logd("widget disabled")
     }
 
@@ -268,86 +269,6 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         val ids = mgr.getAppWidgetIds(ComponentName(context, PrayerWidgetProvider::class.java))
         if (ids != null && ids.isNotEmpty()) {
             onUpdate(context, mgr, ids)
-        }
-    }
-
-    private fun readRawSchedule(prefs: SharedPreferences): RawSchedule {
-        val today = mapOf(
-            "Fajr" to readEpoch(prefs, "epoch_fajr_today"),
-            "Sunrise" to readEpoch(prefs, "epoch_sunrise_today"),
-            "Dhuhr" to readEpoch(prefs, "epoch_dhuhr_today"),
-            "Asr" to readEpoch(prefs, "epoch_asr_today"),
-            "Maghrib" to readEpoch(prefs, "epoch_maghrib_today"),
-            "Isha" to readEpoch(prefs, "epoch_isha_today"),
-        )
-        val tomorrow = mapOf(
-            "Fajr" to readEpoch(prefs, "epoch_fajr_tomorrow"),
-            "Sunrise" to readEpoch(prefs, "epoch_sunrise_tomorrow"),
-            "Dhuhr" to readEpoch(prefs, "epoch_dhuhr_tomorrow"),
-            "Asr" to readEpoch(prefs, "epoch_asr_tomorrow"),
-            "Maghrib" to readEpoch(prefs, "epoch_maghrib_tomorrow"),
-            "Isha" to readEpoch(prefs, "epoch_isha_tomorrow"),
-        )
-        val jamaat = mapOf(
-            "Fajr" to readEpoch(prefs, "jamaat_epoch_fajr_today"),
-            "Dhuhr" to readEpoch(prefs, "jamaat_epoch_dhuhr_today"),
-            "Asr" to readEpoch(prefs, "jamaat_epoch_asr_today"),
-            "Maghrib" to readEpoch(prefs, "jamaat_epoch_maghrib_today"),
-            "Isha" to readEpoch(prefs, "jamaat_epoch_isha_today"),
-        )
-        val jamaatTomorrow = mapOf(
-            "Fajr" to readEpoch(prefs, "jamaat_epoch_fajr_tomorrow"),
-            "Dhuhr" to readEpoch(prefs, "jamaat_epoch_dhuhr_tomorrow"),
-            "Asr" to readEpoch(prefs, "jamaat_epoch_asr_tomorrow"),
-            "Maghrib" to readEpoch(prefs, "jamaat_epoch_maghrib_tomorrow"),
-            "Isha" to readEpoch(prefs, "jamaat_epoch_isha_tomorrow"),
-        )
-        val localeCode = prefs.getString("locale_code", "en") ?: "en"
-        val pattern = prefs.getString("time_format_pattern", "HH:mm") ?: "HH:mm"
-        val loc = Localization(
-            prayerName = mapOf(
-                "Fajr" to (prefs.getString("loc_prayer_fajr", "Fajr") ?: "Fajr"),
-                "Sunrise" to (prefs.getString("loc_prayer_sunrise", "Sunrise") ?: "Sunrise"),
-                "Dhuhr" to (prefs.getString("loc_prayer_dhuhr", "Dhuhr") ?: "Dhuhr"),
-                "Asr" to (prefs.getString("loc_prayer_asr", "Asr") ?: "Asr"),
-                "Maghrib" to (prefs.getString("loc_prayer_maghrib", "Maghrib") ?: "Maghrib"),
-                "Isha" to (prefs.getString("loc_prayer_isha", "Isha") ?: "Isha"),
-            ),
-            jamaatInSuffix = prefs.getString("loc_jamaat_in_suffix", "Jamaat in") ?: "Jamaat in",
-            jamaatOngoing = prefs.getString("loc_jamaat_ongoing", "Jamaat ongoing") ?: "Jamaat ongoing",
-            jamaatOver = prefs.getString("loc_jamaat_over", "Jamaat ended") ?: "Jamaat ended",
-            jamaatNa = prefs.getString("loc_jamaat_na", "Jamaat N/A") ?: "Jamaat N/A",
-            prayerEndsIn = prefs.getString("loc_prayer_ends_in", "Prayer ends in") ?: "Prayer ends in",
-            nextPrayerInTemplate = prefs.getString("loc_next_prayer_in_template", "{0} in") ?: "{0} in",
-            nextPrayerJamaatTemplate = prefs.getString(
-                "loc_next_prayer_jamaat_template",
-                "{0} Jamaat at {1}",
-            ) ?: "{0} Jamaat at {1}",
-            localeCode = localeCode,
-        )
-        return RawSchedule(
-            today = today,
-            fajrTomorrow = readEpoch(prefs, "epoch_fajr_tomorrow"),
-            jamaatToday = jamaat,
-            computeDay = readEpoch(prefs, "last_compute_day_epoch"),
-            locale = loc,
-            timeFormatPattern = pattern,
-            tomorrow = tomorrow,
-            jamaatTomorrow = jamaatTomorrow,
-            nextComputeDay = readEpoch(prefs, "next_compute_day_epoch"),
-            fajrDayAfterTomorrow = readEpoch(prefs, "epoch_fajr_day_after_tomorrow"),
-            islamicDate = prefs.getString("islamic_date", "-") ?: "-",
-            islamicDateTomorrow = prefs.getString("islamic_date_tomorrow", "-") ?: "-",
-        )
-    }
-
-    private fun readEpoch(prefs: SharedPreferences, key: String): Long {
-        val raw = prefs.all[key] ?: return 0L
-        return when (raw) {
-            is Long -> raw
-            is Int -> raw.toLong()
-            is String -> raw.toLongOrNull() ?: 0L
-            else -> 0L
         }
     }
 
@@ -382,7 +303,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi)
             "inexact_fallback"
         }
-        Log.i(TAG, "JT_WIDGET scheduled fireAt=$fireAt deltaSec=$deltaSec mode=$mode req=$REQ_BOUNDARY")
+        Log.i(TAG, "scheduled fireAt=$fireAt deltaSec=$deltaSec mode=$mode req=$REQ_BOUNDARY")
     }
 
     private fun cancelBoundaryAlarm(ctx: Context) {
@@ -413,23 +334,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         )
     }
 
-    private fun triggerDartRefresh(ctx: Context) {
-        val intent = Intent(HOME_WIDGET_BACKGROUND_ACTION)
-            .setComponent(ComponentName(ctx, HOME_WIDGET_BACKGROUND_RECEIVER))
-            .setData(Uri.parse(BOUNDARY_URI))
-        val pi = PendingIntent.getBroadcast(
-            ctx,
-            LEGACY_REQ_SELF_HEAL,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        try {
-            pi.send()
-            logd("triggered Dart refresh")
-        } catch (e: PendingIntent.CanceledException) {
-            Log.w(TAG, "Dart refresh PI cancelled", e)
-        }
-    }
+    private fun triggerDartRefresh(ctx: Context) = BackgroundWork.triggerDartRefresh(ctx)
 
     /**
      * Renders the ambient glow band into [R.id.glow_band]. The band aligns

@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import '../core/locale_prefs.dart';
+import '../core/timezone_bootstrap.dart';
 import '../models/jamaat_location.dart';
 import '../models/prayer_location.dart';
 
@@ -47,6 +48,13 @@ class SettingsService {
   static const String _keyAutoVibrationMinutesAfter =
       'auto_vibration_minutes_after';
   static const String _keySetupComplete = 'setup_complete';
+  static const String _keyBatteryOptimizationPromptShown =
+      'battery_optimization_prompt_shown';
+  static const String _keyLastRearmEpochMs = 'last_rearm_epoch_ms';
+  static const String _keyLastRearmResult = 'last_rearm_result';
+  static const String _keyArmedThroughEpochMs = 'armed_through_epoch_ms';
+  static const String _keyLastWidgetWriteEpochMs = 'last_widget_write_epoch_ms';
+  static const String _keyLastWidgetWriteResult = 'last_widget_write_result';
   static const int defaultAutoVibrationMinutesBefore = 5;
   static const int defaultAutoVibrationMinutesAfter = 15;
   static const int maxAutoVibrationMinutesBefore = 20;
@@ -222,6 +230,82 @@ class SettingsService {
     _controller.add(null);
   }
 
+  /// Whether the one-time "allow background activity" explainer has been shown.
+  /// Asked once only — the same status is always reachable from Settings.
+  Future<bool> getBatteryOptimizationPromptShown() async {
+    final prefs = await _prefs;
+    return prefs.getBool(_keyBatteryOptimizationPromptShown) ?? false;
+  }
+
+  Future<void> setBatteryOptimizationPromptShown(bool shown) async {
+    final prefs = await _prefs;
+    await prefs.setBool(_keyBatteryOptimizationPromptShown, shown);
+  }
+
+  /// Records the outcome of a re-arm pass (background worker or foreground
+  /// scheduler) so the settings screen can show reminder health without adb.
+  ///
+  /// Deliberately does NOT fire [onSettingsChanged]: the settings listener
+  /// itself triggers a re-arm, and recording from inside a re-arm would loop.
+  Future<void> recordRearmOutcome({
+    required String result,
+    DateTime? armedThrough,
+  }) async {
+    final prefs = await _prefs;
+    await prefs.setInt(
+      _keyLastRearmEpochMs,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await prefs.setString(_keyLastRearmResult, result);
+    if (armedThrough != null) {
+      await prefs.setInt(
+        _keyArmedThroughEpochMs,
+        armedThrough.millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  Future<({DateTime? lastRearm, String? result, DateTime? armedThrough})>
+  getRearmHealth() async {
+    final prefs = await _prefs;
+    final last = prefs.getInt(_keyLastRearmEpochMs);
+    final through = prefs.getInt(_keyArmedThroughEpochMs);
+    return (
+      lastRearm: last == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(last),
+      result: prefs.getString(_keyLastRearmResult),
+      armedThrough: through == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(through),
+    );
+  }
+
+  /// Records whether the widget payload write landed. On a release build
+  /// `run-as` cannot read HomeWidgetPreferences, so this is the only way a
+  /// stale-widget report is diagnosable without a debug install.
+  ///
+  /// Like [recordRearmOutcome], deliberately does not fire [onSettingsChanged].
+  Future<void> recordWidgetWriteOutcome({required String result}) async {
+    final prefs = await _prefs;
+    await prefs.setInt(
+      _keyLastWidgetWriteEpochMs,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await prefs.setString(_keyLastWidgetWriteResult, result);
+  }
+
+  Future<({DateTime? lastWrite, String? result})> getWidgetWriteHealth() async {
+    final prefs = await _prefs;
+    final last = prefs.getInt(_keyLastWidgetWriteEpochMs);
+    return (
+      lastWrite: last == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(last),
+      result: prefs.getString(_keyLastWidgetWriteResult),
+    );
+  }
+
   Future<bool> getAutoVibrationEnabled() async {
     final prefs = await _prefs;
     return prefs.getBool(_keyAutoVibrationEnabled) ?? false;
@@ -267,7 +351,11 @@ class SettingsService {
 
   Future<PrayerLocation?> getPrayerLocation() async {
     final prefs = await _prefs;
-    return PrayerLocation.readFromPrefs(prefs);
+    return PrayerLocation.migrateUnsetZone(
+      prefs,
+      PrayerLocation.readFromPrefs(prefs),
+      resolveDeviceTimeZone,
+    );
   }
 
   Future<void> setPrayerLocation(PrayerLocation location) async {

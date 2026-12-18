@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../core/locale_text.dart';
 import '../../../data/monajat_data.dart';
 import '../../../models/monajat_model.dart';
@@ -63,9 +62,7 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
     return Card(
       elevation: isExpanded ? 4 : 2,
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Column(
         children: [
           InkWell(
@@ -147,13 +144,13 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Divider(
-                    thickness: 1,
-                    color: Colors.grey[300],
-                  ),
+                  Divider(thickness: 1, color: Colors.grey[300]),
                   const SizedBox(height: 16),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 28,
+                    ),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
@@ -180,11 +177,14 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
                       monajat.arabic,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.rtl,
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: 'Amiri',
                         fontSize: 28,
                         fontWeight: FontWeight.w600,
                         height: 2.0,
-                        color: isDark ? const Color(0xFF80CBC4) : const Color(0xFF004D40),
+                        color: isDark
+                            ? const Color(0xFF80CBC4)
+                            : const Color(0xFF004D40),
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -246,7 +246,9 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
                         fontSize: 16,
                         height: 1.8,
                         fontWeight: FontWeight.w500,
-                        color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                        color:
+                            Theme.of(context).textTheme.bodyLarge?.color ??
+                            Colors.black87,
                       ),
                     ),
                   ),
@@ -268,7 +270,9 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
                             Icon(
                               Icons.info_outline,
                               size: 18,
-                              color: isDark ? Colors.amber[300] : Colors.amber[800],
+                              color: isDark
+                                  ? Colors.amber[300]
+                                  : Colors.amber[800],
                             ),
                             const SizedBox(width: 8),
                             Text(
@@ -279,7 +283,9 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.amber[300] : Colors.amber[900],
+                                color: isDark
+                                    ? Colors.amber[300]
+                                    : Colors.amber[900],
                               ),
                             ),
                           ],
@@ -302,7 +308,10 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
                     icon: const Icon(Icons.copy_all, size: 18),
                     label: Text(
                       context.tr(bn: 'কপি করুন', en: 'Copy'),
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.teal,
@@ -354,7 +363,8 @@ class _MonajatListScreenState extends State<MonajatListScreen> {
     Locale locale,
   ) async {
     try {
-      final copyText = '''
+      final copyText =
+          '''
 ${monajat.getTitle(locale)}
 
 ${monajat.arabic}
@@ -375,7 +385,12 @@ ${context.tr(bn: 'প্রসঙ্গ', en: 'Context')}: ${monajat.getContext(
               children: [
                 const Icon(Icons.check_circle, color: Colors.white),
                 const SizedBox(width: 12),
-                Text(context.tr(bn: 'ক্লিপবোর্ডে কপি হয়েছে', en: 'Copied to clipboard')),
+                Text(
+                  context.tr(
+                    bn: 'ক্লিপবোর্ডে কপি হয়েছে',
+                    en: 'Copied to clipboard',
+                  ),
+                ),
               ],
             ),
             backgroundColor: Colors.teal,
@@ -388,7 +403,9 @@ ${context.tr(bn: 'প্রসঙ্গ', en: 'Context')}: ${monajat.getContext(
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.tr(bn: 'কপি করতে সমস্যা হয়েছে', en: 'Failed to copy')),
+            content: Text(
+              context.tr(bn: 'কপি করতে সমস্যা হয়েছে', en: 'Failed to copy'),
+            ),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 2),
           ),

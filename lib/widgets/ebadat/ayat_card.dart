@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../core/locale_text.dart';
 import '../../models/ayat_model.dart';
 import '../../services/bookmark_service.dart';
@@ -8,11 +7,7 @@ class AyatCard extends StatefulWidget {
   final AyatModel ayat;
   final VoidCallback? onTap;
 
-  const AyatCard({
-    super.key,
-    required this.ayat,
-    this.onTap,
-  });
+  const AyatCard({super.key, required this.ayat, this.onTap});
 
   @override
   State<AyatCard> createState() => _AyatCardState();
@@ -32,9 +27,7 @@ class _AyatCardState extends State<AyatCard> {
 
     return Card(
       elevation: 4,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: InkWell(
         onTap: widget.onTap,
@@ -64,7 +57,8 @@ class _AyatCardState extends State<AyatCard> {
                       _bookmarkService.isBookmarked('ayat', widget.ayat.id)
                           ? Icons.bookmark
                           : Icons.bookmark_border,
-                      color: _bookmarkService.isBookmarked('ayat', widget.ayat.id)
+                      color:
+                          _bookmarkService.isBookmarked('ayat', widget.ayat.id)
                           ? const Color(0xFF388E3C)
                           : Colors.grey,
                     ),
@@ -87,11 +81,12 @@ class _AyatCardState extends State<AyatCard> {
                         return;
                       }
 
-                      final isNowBookmarked = await _bookmarkService.toggleBookmark(
-                        'ayat',
-                        widget.ayat.id,
-                        title: widget.ayat.titleBangla,
-                      );
+                      final isNowBookmarked = await _bookmarkService
+                          .toggleBookmark(
+                            'ayat',
+                            widget.ayat.id,
+                            title: widget.ayat.titleBangla,
+                          );
                       setState(() {});
 
                       if (mounted) {
@@ -145,17 +140,15 @@ class _AyatCardState extends State<AyatCard> {
                 children: [
                   Text(
                     widget.ayat.surahNameArabic,
-                    style: GoogleFonts.amiri(
+                    style: TextStyle(
+                      fontFamily: 'Amiri',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: Colors.grey[700],
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    '•',
-                    style: TextStyle(color: Colors.grey[500]),
-                  ),
+                  Text('•', style: TextStyle(color: Colors.grey[500])),
                   const SizedBox(width: 4),
                   Text(
                     surah,
@@ -168,10 +161,7 @@ class _AyatCardState extends State<AyatCard> {
                   const SizedBox(width: 4),
                   Text(
                     '(${widget.ayat.ayatNumber})',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey[600],
-                    ),
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                   ),
                 ],
               ),
@@ -190,11 +180,14 @@ class _AyatCardState extends State<AyatCard> {
                 child: Text(
                   widget.ayat.arabicText,
                   textAlign: TextAlign.right,
-                  style: GoogleFonts.amiri(
+                  style: TextStyle(
+                    fontFamily: 'Amiri',
                     fontSize: 24,
                     fontWeight: FontWeight.w500,
                     height: 1.8,
-                    color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                    color:
+                        Theme.of(context).textTheme.bodyLarge?.color ??
+                        Colors.black87,
                   ),
                 ),
               ),
@@ -229,18 +222,16 @@ class _AyatCardState extends State<AyatCard> {
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.6,
-                    color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                    color:
+                        Theme.of(context).textTheme.bodyLarge?.color ??
+                        Colors.black87,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Icon(
-                    Icons.menu_book,
-                    size: 16,
-                    color: Colors.grey[600],
-                  ),
+                  Icon(Icons.menu_book, size: 16, color: Colors.grey[600]),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

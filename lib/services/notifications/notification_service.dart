@@ -1,7 +1,3 @@
-// ignore_for_file: avoid_print
-
-import 'dart:developer' as developer;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -105,7 +101,9 @@ class NotificationService {
   }
 
   String _getTimezone() {
-    return _currentLocationConfig?.timezone ?? 'Asia/Dhaka';
+    // Before a location is set, the phone's own zone (resolveDeviceTimeZone
+    // sets tz.local) is the best guess; it used to be hardcoded Dhaka.
+    return _currentLocationConfig?.timezone ?? tz.local.name;
   }
 
   tz.Location _getLocation() {
@@ -114,10 +112,19 @@ class NotificationService {
 
   Future<void> initialize([BuildContext? context]) {
     if (_isInitialized) return Future<void>.value();
-    return _initializeFuture ??= _initialize(context);
+    return _initializeFuture ??= _initialize(requestPermissions: true);
   }
 
-  Future<void> _initialize(BuildContext? context) async {
+  /// Init variant for background isolates. No Activity exists there, so the
+  /// permission prompt — which needs one — must be skipped: it used to NPE
+  /// natively, abort `_initialize`, and leave `_isInitialized` false, which
+  /// silently disarmed every background re-arm.
+  Future<void> initializeHeadless() {
+    if (_isInitialized) return Future<void>.value();
+    return _initializeFuture ??= _initialize(requestPermissions: false);
+  }
+
+  Future<void> _initialize({required bool requestPermissions}) async {
     try {
       ensureTimeZonesInitialized();
       const initializationSettingsAndroid = AndroidInitializationSettings(
@@ -143,20 +150,31 @@ class NotificationService {
       );
 
       await _channelService.createActiveChannelsForBoot();
-      await _permissionService.requestNotificationsPermission();
-      await _permissionService.refreshExactAlarmsAvailable();
-      await _pruneStaleJamaatCache();
 
+      // Scheduling is viable from here on. Everything below is best-effort
+      // and must never be able to veto initialization.
       _isInitialized = true;
     } catch (e) {
-      developer.log(
-        'JT_NOTIFY initialize failed $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY initialize failed $e');
     } finally {
       _initializeFuture = null;
     }
+
+    if (!_isInitialized) return;
+
+    if (requestPermissions) {
+      try {
+        await _permissionService.requestNotificationsPermission();
+      } catch (e) {
+        debugPrint('JT_NOTIFY permission request failed $e');
+      }
+    }
+    try {
+      await _permissionService.refreshExactAlarmsAvailable();
+    } catch (e) {
+      debugPrint('JT_NOTIFY exact-alarm refresh failed $e');
+    }
+    await _pruneStaleJamaatCache();
   }
 
   Future<void> _pruneStaleJamaatCache() async {
@@ -201,30 +219,20 @@ class NotificationService {
     try {
       await _scheduleGateway.cancelAll();
     } catch (e) {
-      developer.log(
-        'Error cancelling notifications: $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error cancelling notifications: $e');
     }
   }
 
-  /// Cancel every jamaat reminder slot (today + tomorrow). Used when the user
-  /// disables jamaat notifications entirely.
+  /// Cancel every jamaat reminder slot across the horizon. Used when the user
+  /// disables jamaat notifications entirely. Targeted cancels by id — never
+  /// `cancelAll`, which previously wiped armed reminders in a race.
   Future<void> cancelAllJamaatReminders() async {
     try {
-      for (final id in NotificationIds.jamaatReminders.values) {
-        await _scheduleGateway.cancel(id);
-      }
-      for (final id in NotificationIds.jamaatRemindersTomorrow.values) {
+      for (final id in NotificationIds.allJamaatIds) {
         await _scheduleGateway.cancel(id);
       }
     } catch (e) {
-      developer.log(
-        'Error cancelling jamaat reminders: $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error cancelling jamaat reminders: $e');
     }
   }
 
@@ -234,7 +242,7 @@ class NotificationService {
     ensureTimeZonesInitialized();
     return PrayerEndReminderScheduler.calculateNotificationTimes(
       prayerTimes,
-      location: tz.getLocation('Asia/Dhaka'),
+      location: _getLocation(),
     );
   }
 
@@ -251,33 +259,27 @@ class NotificationService {
   Future<void> schedulePrayerNotifications({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) {
     return _prayerEndReminderScheduler.schedule(
       todayPrayerTimes: todayPrayerTimes,
       tomorrowPrayerTimes: tomorrowPrayerTimes,
+      dailyPrayerTimes: dailyPrayerTimes,
     );
   }
 
-  /// Cancels the today + tomorrow prayer-end alarms for [prayerKey].
+  /// Cancels every armed prayer-end alarm for [prayerKey] across the horizon.
   /// Required when a user disables a prayer reminder — `scheduleAllNotifications`
   /// only replaces enabled IDs and would leave the previously-armed alarm
   /// intact until fire time. Targeted cancel by ID; no `cancelAll`.
   Future<void> cancelPrayerEndReminder(String prayerKey) async {
     try {
-      final todayId = NotificationIds.prayerEndReminders[prayerKey];
-      final tomorrowId = NotificationIds.prayerEndRemindersTomorrow[prayerKey];
-      if (todayId != null) await _scheduleGateway.cancel(todayId);
-      if (tomorrowId != null) await _scheduleGateway.cancel(tomorrowId);
-      developer.log(
-        'JT_NOTIFY prayer_end cancel prayer=$prayerKey',
-        name: 'NotificationService',
-      );
+      for (final id in NotificationIds.prayerEndIdsFor(prayerKey)) {
+        await _scheduleGateway.cancel(id);
+      }
+      debugPrint('JT_NOTIFY prayer_end cancel prayer=$prayerKey');
     } catch (e) {
-      developer.log(
-        'Error cancelling prayer_end for $prayerKey: $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error cancelling prayer_end for $prayerKey: $e');
     }
   }
 
@@ -298,10 +300,12 @@ class NotificationService {
   Future<void> scheduleTahajjudEndFajrStartNotification({
     required Map<String, DateTime?> todayPrayerTimes,
     Map<String, DateTime?>? tomorrowPrayerTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) {
     return _tahajjudEndFajrStartNotificationScheduler.schedule(
       todayPrayerTimes: todayPrayerTimes,
       tomorrowPrayerTimes: tomorrowPrayerTimes,
+      dailyPrayerTimes: dailyPrayerTimes,
     );
   }
 
@@ -328,22 +332,20 @@ class NotificationService {
     Map<String, DateTime?>? tomorrowPrayerTimes,
     Map<String, dynamic>? todayJamaatTimes,
     Map<String, dynamic>? tomorrowJamaatTimes,
+    List<Map<String, DateTime?>>? dailyPrayerTimes,
   }) async {
     try {
       await initialize(null);
       if (!_isInitialized) {
-        developer.log(
-          'JT_NOTIFY scheduleAll skipped reason=not_initialized',
-          name: 'NotificationService',
-        );
+        debugPrint('JT_NOTIFY scheduleAll skipped reason=not_initialized');
         return false;
       }
 
       await refreshExactAlarmsAvailable();
-      developer.log(
+      debugPrint(
         'JT_NOTIFY scheduleAll called exact=$exactAlarmsAvailable '
-        'tomorrow=${tomorrowPrayerTimes != null}',
-        name: 'NotificationService',
+        'tomorrow=${tomorrowPrayerTimes != null} '
+        'days=${dailyPrayerTimes?.length ?? (tomorrowPrayerTimes != null ? 2 : 1)}',
       );
       await recreateNotificationChannel();
       await _runScheduleStep(
@@ -351,6 +353,7 @@ class NotificationService {
         () => schedulePrayerNotifications(
           todayPrayerTimes: todayPrayerTimes,
           tomorrowPrayerTimes: tomorrowPrayerTimes,
+          dailyPrayerTimes: dailyPrayerTimes,
         ),
       );
       // Treat empty maps as null so the scheduler falls back to the persistent
@@ -375,15 +378,12 @@ class NotificationService {
         () => scheduleTahajjudEndFajrStartNotification(
           todayPrayerTimes: todayPrayerTimes,
           tomorrowPrayerTimes: tomorrowPrayerTimes,
+          dailyPrayerTimes: dailyPrayerTimes,
         ),
       );
       return true;
     } catch (e) {
-      developer.log(
-        'JT_NOTIFY error scheduleAll $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error scheduleAll $e');
       return false;
     }
   }
@@ -395,12 +395,7 @@ class NotificationService {
     try {
       await action();
     } catch (e, st) {
-      print('JT_NOTIFY scheduleAll step=$step error $e\n$st');
-      developer.log(
-        'JT_NOTIFY scheduleAll step=$step error $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY scheduleAll step=$step error $e\n$st');
     }
   }
 
@@ -408,11 +403,7 @@ class NotificationService {
     try {
       return await _scheduleGateway.pendingNotificationRequests();
     } catch (e) {
-      developer.log(
-        'Error getting pending notifications: $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error getting pending notifications: $e');
       return [];
     }
   }
@@ -441,11 +432,7 @@ class NotificationService {
     try {
       await _channelService.recreateAllChannels();
     } catch (e) {
-      developer.log(
-        'Error recreating notification channels: $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error recreating notification channels: $e');
     }
   }
 }

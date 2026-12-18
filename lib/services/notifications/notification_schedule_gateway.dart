@@ -1,6 +1,3 @@
-// ignore_for_file: avoid_print
-
-import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -41,19 +38,17 @@ class NotificationScheduleGateway {
     try {
       ensureTimeZonesInitialized();
       if (!_isInitialized()) {
-        print('JT_NOTIFY skipped id=$id type=$notificationType reason=not_initialized');
-        developer.log(
-          'JT_NOTIFY skipped id=$id reason=not_initialized',
-          name: 'NotificationService',
+        debugPrint(
+          'JT_NOTIFY skipped id=$id type=$notificationType '
+          'reason=not_initialized',
         );
         return;
       }
 
       if (scheduledTime.isBefore(DateTime.now())) {
-        print('JT_NOTIFY skipped id=$id type=$notificationType reason=in_past at=$scheduledTime now=${DateTime.now()}');
-        developer.log(
-          'JT_NOTIFY skipped id=$id reason=in_past',
-          name: 'NotificationService',
+        debugPrint(
+          'JT_NOTIFY skipped id=$id type=$notificationType reason=in_past '
+          'at=$scheduledTime now=${DateTime.now()}',
         );
         return;
       }
@@ -68,7 +63,10 @@ class NotificationScheduleGateway {
           soundMode = await _settingsService.getPrayerNotificationSoundMode();
         }
       } catch (e) {
-        print('JT_NOTIFY sound_mode_read_failed id=$id type=$notificationType $e — fallback=3');
+        debugPrint(
+          'JT_NOTIFY sound_mode_read_failed id=$id type=$notificationType '
+          '$e — fallback=3',
+        );
         soundMode = 3;
       }
 
@@ -85,7 +83,7 @@ class NotificationScheduleGateway {
       try {
         await _channelService.ensureChannelById(config.channelId);
       } catch (e) {
-        print(
+        debugPrint(
           'JT_NOTIFY channel_ensure_failed id=$id type=$notificationType '
           'channel=${config.channelId} $e',
         );
@@ -129,29 +127,20 @@ class NotificationScheduleGateway {
           androidScheduleMode: _permissionService.androidScheduleMode,
         );
       } catch (e) {
-        print(
+        debugPrint(
           'JT_NOTIFY zoned_schedule_failed id=$id type=$notificationType '
           'channel=${config.channelId} sound=$customSoundResource at=$scheduledDate $e',
         );
         rethrow;
       }
-      print(
+      debugPrint(
         'JT_NOTIFY ${notificationType == 'jamaat' ? 'jamaat_reminder' : 'prayer_end'} '
         'scheduled id=$id type=$notificationType '
         'channel=${config.channelId} at=${scheduledDate.toIso8601String()} '
         'mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
       );
-      developer.log(
-        'JT_NOTIFY ${notificationType == 'jamaat' ? 'jamaat_reminder' : 'prayer_end'} scheduled id=$id type=$notificationType at=${scheduledDate.toIso8601String()} mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
-        name: 'NotificationService',
-      );
     } catch (e) {
-      print('JT_NOTIFY error id=$id type=$notificationType $e');
-      developer.log(
-        'JT_NOTIFY error id=$id $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY error id=$id type=$notificationType $e');
       rethrow;
     }
   }
@@ -193,16 +182,13 @@ class NotificationScheduleGateway {
         ),
         androidScheduleMode: _permissionService.androidScheduleMode,
       );
-      developer.log(
-        'JT_NOTIFY fajr_voice scheduled id=$id at=${scheduledTime.toIso8601String()} mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
-        name: 'NotificationService',
+      debugPrint(
+        'JT_NOTIFY fajr_voice scheduled id=$id '
+        'at=${scheduledTime.toIso8601String()} '
+        'mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
       );
     } catch (e) {
-      developer.log(
-        'JT_NOTIFY error id=$id $e',
-        name: 'NotificationService',
-        error: e,
-      );
+      debugPrint('JT_NOTIFY fajr_voice error id=$id $e');
     }
   }
 

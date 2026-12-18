@@ -1,3 +1,5 @@
+import '../notification_ids.dart';
+
 class NotificationReminderCandidate {
   const NotificationReminderCandidate({
     required this.prayerKey,
@@ -8,4 +10,25 @@ class NotificationReminderCandidate {
   final String prayerKey;
   final int id;
   final DateTime scheduledTime;
+}
+
+/// Normalises the two ways callers supply prayer times into one list indexed by
+/// day offset from today. [dailyPrayerTimes] wins when supplied; otherwise the
+/// today/tomorrow pair is used, which is what call sites and tests predating the
+/// multi-day horizon still pass. Trimmed to [NotificationIds.horizonDays] so a
+/// caller cannot arm ids outside the declared range.
+List<Map<String, DateTime?>> resolveDailyPrayerTimes({
+  required Map<String, DateTime?> todayPrayerTimes,
+  Map<String, DateTime?>? tomorrowPrayerTimes,
+  List<Map<String, DateTime?>>? dailyPrayerTimes,
+}) {
+  final days = (dailyPrayerTimes != null && dailyPrayerTimes.isNotEmpty)
+      ? dailyPrayerTimes
+      : <Map<String, DateTime?>>[
+          todayPrayerTimes,
+          if (tomorrowPrayerTimes != null) tomorrowPrayerTimes,
+        ];
+  return days.length > NotificationIds.horizonDays
+      ? days.sublist(0, NotificationIds.horizonDays)
+      : days;
 }

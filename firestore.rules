@@ -101,8 +101,22 @@ service cloud.firestore {
       allow read, write: if isSignedIn() && request.auth.uid == uid;
     }
 
+    // Guest FCM rows are written without auth, so the shape is the only
+    // guard: exactly the fields FcmTokenRepository.saveForDevice writes.
+    function isValidDeviceTokenWrite(installationId) {
+      let d = request.resource.data;
+      return installationId.size() > 0 && installationId.size() <= 64
+             && d.keys().hasOnly(['token', 'platform', 'topics', 'locale', 'updatedAt'])
+             && d.keys().hasAll(['token', 'platform', 'topics', 'updatedAt'])
+             && d.token is string && d.token.size() > 0 && d.token.size() <= 1024
+             && d.platform in ['android', 'ios']
+             && d.topics == ['all_users']
+             && (!('locale' in d) || (d.locale is string && d.locale.size() <= 10))
+             && d.updatedAt == request.time;
+    }
+
     match /device_tokens/{installationId} {
-      allow create, update: if true;
+      allow create, update: if isValidDeviceTokenWrite(installationId);
       allow read, delete: if false;
     }
 

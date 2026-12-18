@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/timezone_bootstrap.dart';
 import 'location_config.dart';
 
 /// How the user's prayer-time location was determined.
@@ -103,6 +104,25 @@ class PrayerLocation {
       country: _parseCountry(countryRaw),
       calculationMethodType: _parseMethod(methodRaw),
     );
+  }
+
+  /// GPS locations outside Bangladesh/Saudi Arabia saved before the app read
+  /// the phone's zone carry "UTC". Swaps in [deviceZone] and saves it, so
+  /// foreground and background readers both pick up the fix.
+  static Future<PrayerLocation?> migrateUnsetZone(
+    SharedPreferences prefs,
+    PrayerLocation? location,
+    Future<String> Function() deviceZone,
+  ) async {
+    if (location == null ||
+        location.country != Country.other ||
+        !isUnsetZoneName(location.timezone)) {
+      return location;
+    }
+    final zone = await deviceZone();
+    if (isUnsetZoneName(zone)) return location;
+    await prefs.setString(_prefTimezone, zone);
+    return location.copyWith(timezone: zone);
   }
 
   Future<void> writeToPrefs(SharedPreferences prefs) async {

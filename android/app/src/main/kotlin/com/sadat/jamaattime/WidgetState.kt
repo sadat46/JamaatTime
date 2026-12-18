@@ -23,6 +23,17 @@ data class RawSchedule(
     val fajrDayAfterTomorrow: Long = 0L,
     val islamicDate: String = "-",
     val islamicDateTomorrow: String = "-",
+    /// Rolling multi-day payload, ascending by date. Empty when the widget data
+    /// was written by a build predating the ring.
+    val horizon: List<HorizonDay> = emptyList(),
+)
+
+/// One day of the rolling horizon ring written by WidgetService.
+data class HorizonDay(
+    val midnight: Long,
+    val periods: Map<String, Long>,
+    val jamaat: Map<String, Long>,
+    val islamicDate: String,
 )
 
 data class Localization(
@@ -102,6 +113,11 @@ object WidgetState {
         )
     }
 
+    /// How soon to repaint when the stored payload can no longer describe today.
+    /// Short enough that the widget recovers the same day a refresh lands,
+    /// long enough not to spin on a device that is throttling everything.
+    const val STALE_RETRY_MS = 60L * 60 * 1000
+
     fun nextBoundaryEpoch(now: Long, raw: RawSchedule, nextLocalMidnight: Long): Long {
         val candidates = mutableListOf<Long>()
         var anyTodayFuture = false
@@ -123,13 +139,42 @@ object WidgetState {
                 if (over > now) candidates += over
             }
         }
-        if (nextLocalMidnight > now) candidates += nextLocalMidnight
 
-        return if (candidates.isEmpty()) now + 60_000L else candidates.min()
+        // Nothing in the payload is still ahead of us, so the ring could not
+        // cover today. Scheduling midnight alone here is what made an expired
+        // widget repaint the same stale data once a day forever: the tick woke,
+        // found the same dead payload, and re-armed for the next midnight.
+        if (candidates.isEmpty()) {
+            return minOf(nextLocalMidnight, now + STALE_RETRY_MS)
+                .coerceAtLeast(now + 60_000L)
+        }
+
+        if (nextLocalMidnight > now) candidates += nextLocalMidnight
+        return candidates.min()
     }
 
+    /// True when the stored payload can no longer describe [todayMidnight] —
+    /// the ring ran out, was never written, or the clock jumped backwards.
+    ///
+    /// Evaluate *after* promoteNextDayIfAvailable has had its chance, so a
+    /// mismatch means the ring genuinely could not supply today.
+    fun isPayloadStale(now: Long, raw: RawSchedule, todayMidnight: Long): Boolean =
+        raw.computeDay != todayMidnight ||
+            (PERIOD_ORDER.none { (raw.today[it] ?: 0L) > now } && raw.fajrTomorrow <= now)
+
+    /// Rolls [raw] forward to [todayMidnight] using the multi-day ring written
+    /// by WidgetService, falling back to the old single-day promotion.
+    ///
+    /// The ring is what keeps the widget alive when no Dart refresh has run for
+    /// days: the previous scheme could only promote tomorrow→today once and
+    /// then froze on stale data forever. Returns null when no stored day matches
+    /// today, which is the genuine "we are out of data" case.
     fun promoteNextDayIfAvailable(raw: RawSchedule, todayMidnight: Long): RawSchedule? {
         if (!isNewLocalDay(raw.computeDay, todayMidnight)) return null
+
+        selectDayForMidnight(raw, todayMidnight)?.let { return it }
+
+        // Pre-ring payload (widget data written by an older build).
         if (raw.nextComputeDay != todayMidnight) return null
         if (!hasCompletePeriodPayload(raw.tomorrow)) return null
         return raw.copy(
@@ -140,6 +185,53 @@ object WidgetState {
             islamicDate = raw.islamicDateTomorrow,
         )
     }
+
+    /// Finds the ring entry whose midnight equals [todayMidnight] and rebuilds
+    /// the schedule around it.
+    ///
+    /// The following day feeds the cross-midnight "next prayer" countdown, but
+    /// only when it is present *and* actually the next calendar day: readHorizon
+    /// drops unparseable entries, which compacts the list, so `index + 1` is not
+    /// necessarily contiguous. On the ring's last day — or across a gap — the day
+    /// still renders, just without a tomorrow-Fajr countdown. A correct day with
+    /// no countdown beats promoting a wrong one, and it buys a full extra day of
+    /// headroom before the ring is genuinely exhausted.
+    fun selectDayForMidnight(raw: RawSchedule, todayMidnight: Long): RawSchedule? {
+        val ring = raw.horizon
+        if (ring.isEmpty()) return null
+
+        val index = ring.indexOfFirst { it.midnight == todayMidnight }
+        if (index < 0) return null
+
+        val day = ring[index]
+        if (!hasCompletePeriodPayload(day.periods)) return null
+
+        val next = ring.getOrNull(index + 1)
+            ?.takeIf { isContiguous(day.midnight, it.midnight) }
+        val dayAfter = next?.let { n ->
+            ring.getOrNull(index + 2)?.takeIf { isContiguous(n.midnight, it.midnight) }
+        }
+
+        return raw.copy(
+            today = day.periods,
+            fajrTomorrow = next?.periods?.get("Fajr") ?: 0L,
+            jamaatToday = day.jamaat,
+            computeDay = day.midnight,
+            islamicDate = day.islamicDate,
+            tomorrow = next?.periods ?: emptyMap(),
+            jamaatTomorrow = next?.jamaat ?: emptyMap(),
+            // 0 stops the pre-ring fallback in promoteNextDayIfAvailable from
+            // firing on a day the ring could not actually supply.
+            nextComputeDay = next?.midnight ?: 0L,
+            fajrDayAfterTomorrow = dayAfter?.periods?.get("Fajr") ?: 0L,
+            islamicDateTomorrow = next?.islamicDate ?: "-",
+        )
+    }
+
+    /// Ring days are one calendar day apart. The tolerance absorbs a DST shift
+    /// without accepting the gap a dropped day leaves behind.
+    private fun isContiguous(midnight: Long, nextMidnight: Long): Boolean =
+        nextMidnight - midnight in 20L * 3600_000..28L * 3600_000
 
     fun isNewLocalDay(lastComputeDay: Long, todayMidnight: Long): Boolean =
         lastComputeDay > 0L && todayMidnight != lastComputeDay

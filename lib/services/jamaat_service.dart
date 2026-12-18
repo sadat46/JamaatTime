@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:developer' as developer;
-import '../core/constants.dart';
 import '../core/firebase_bootstrap.dart';
 
 class JamaatService {
@@ -23,9 +22,6 @@ class JamaatService {
       'writeSource': 'admin_panel',
     };
   }
-
-  // Mock storage for testing when Firebase is not available
-  static final Map<String, Map<String, Map<String, String>>> _mockStorage = {};
 
   // In-memory cache for jamaat times (reduces network calls)
   static final Map<String, _CachedJamaatTimes> _cache = {};
@@ -83,15 +79,9 @@ class JamaatService {
       return;
     }
 
-    // Mock storage only used when Firebase is unavailable (tests / offline).
-    if (!_mockStorage.containsKey(cityKey)) {
-      _mockStorage[cityKey] = {};
-    }
-    _mockStorage[cityKey]![dateString] = times;
-    developer.log(
-      'Jamaat times saved to mock storage for $city on $dateString',
-      name: 'JamaatService',
-    );
+    // Used to write to an in-memory mock here, so an admin save "succeeded"
+    // while nothing reached Firestore.
+    throw StateError('Firebase is unavailable; jamaat times were not saved');
   }
 
   /// Get jamaat times for a specific city and date (with caching)
@@ -153,27 +143,11 @@ class JamaatService {
             return times;
           }
         } catch (firebaseError) {
-          // Fallback to mock storage if Firebase fails
           developer.log(
-            'Firebase get failed, using mock storage: $firebaseError',
+            'Firebase get failed: $firebaseError',
             name: 'JamaatService',
           );
         }
-      }
-
-      if (_mockStorage.containsKey(cityKey) &&
-          _mockStorage[cityKey]!.containsKey(dateString)) {
-        final times = Map<String, String>.from(
-          _mockStorage[cityKey]![dateString]!,
-        );
-
-        // Cache mock result too
-        _cache[cacheKey] = _CachedJamaatTimes(
-          times: times,
-          cachedAt: DateTime.now(),
-        );
-
-        return times;
       }
 
       return null;
@@ -311,16 +285,7 @@ class JamaatService {
       return;
     }
 
-    if (!_mockStorage.containsKey(cityKey)) {
-      _mockStorage[cityKey] = {};
-    }
-    for (final entry in timesByDate.entries) {
-      _mockStorage[cityKey]![entry.key] = entry.value;
-    }
-    developer.log(
-      'Bulk saved ${timesByDate.length} days of jamaat times to mock storage for $city',
-      name: 'JamaatService',
-    );
+    throw StateError('Firebase is unavailable; jamaat times were not saved');
   }
 
   /// Get all available cities with jamaat times
@@ -397,55 +362,6 @@ class JamaatService {
     } catch (e) {
       developer.log(
         'Error deleting jamaat times for $city: $e',
-        name: 'JamaatService',
-        error: e,
-      );
-      rethrow;
-    }
-  }
-
-  /// Generate jamaat times for all cantts for a year
-  Future<void> generateYearlyJamaatTimes({
-    required int year,
-    Map<String, Map<String, String>>? defaultTimes,
-  }) async {
-    try {
-      final startDate = DateTime(year, 1, 1);
-      final endDate = DateTime(year, 12, 31);
-
-      for (final cantt in AppConstants.canttNames) {
-        final timesByDate = <String, Map<String, String>>{};
-
-        DateTime currentDate = startDate;
-        while (currentDate.isBefore(endDate) ||
-            currentDate.isAtSameMomentAs(endDate)) {
-          final dateString = _formatDate(currentDate);
-
-          // Use default times or generate based on prayer calculation
-          final times =
-              defaultTimes?[cantt] ??
-              {
-                'fajr': '05:15',
-                'dhuhr': '12:15',
-                'asr': '15:45',
-                'maghrib': '18:15',
-                'isha': '19:45',
-              };
-
-          timesByDate[dateString] = times;
-          currentDate = currentDate.add(const Duration(days: 1));
-        }
-
-        await bulkSaveJamaatTimes(city: cantt, timesByDate: timesByDate);
-      }
-
-      developer.log(
-        'Generated yearly jamaat times for all cantts for year $year',
-        name: 'JamaatService',
-      );
-    } catch (e) {
-      developer.log(
-        'Error generating yearly jamaat times: $e',
         name: 'JamaatService',
         error: e,
       );

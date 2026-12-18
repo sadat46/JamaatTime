@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,10 +7,13 @@ import 'package:flutter/services.dart';
 import '../../core/app_theme_tokens.dart';
 import '../../core/locale_text.dart';
 import '../../models/jamaat_location.dart';
+import '../../services/battery_optimization_service.dart';
+import '../../services/settings_service.dart';
 import '../../widgets/forbidden_times_widget.dart';
 import '../../widgets/sahri_iftar_widget.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'home_controller.dart';
+import 'widgets/exact_alarm_warning_banner.dart';
 import 'widgets/home_header.dart';
 import 'widgets/prayer_table_section.dart';
 
@@ -55,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (!mounted) return;
         // Startup state is now applied, so jamaatLocation.source is settled.
         _maybePromptSelectMosque();
+        unawaited(_maybePromptBatteryOptimization());
       });
     }
   }
@@ -168,6 +173,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Shown once, only on Android, and only while the app is actually
+  /// battery-restricted. Without the exemption the daily background re-arm can
+  /// be throttled for days, which is what silently kills jamaat reminders and
+  /// freezes the widget.
+  Future<void> _maybePromptBatteryOptimization() async {
+    if (!Platform.isAndroid || !mounted || !widget.isActive) return;
+    final settings = SettingsService();
+    if (await settings.getBatteryOptimizationPromptShown()) return;
+    if (await BatteryOptimizationService.isIgnoring()) return;
+    if (!mounted) return;
+
+    await settings.setBatteryOptimizationPromptShown(true);
+    await _showBatteryOptimizationDialog();
+  }
+
+  Future<void> _showBatteryOptimizationDialog() async {
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        icon: const Icon(
+          Icons.battery_alert,
+          color: AppColors.primaryGreen,
+          size: 32,
+        ),
+        title: Text(
+          context.tr(
+            bn: 'রিমাইন্ডার চালু রাখুন',
+            en: 'Keep reminders running',
+          ),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          context.tr(
+            bn: 'ফোনের ব্যাটারি সেভিং কয়েক দিন অ্যাপ না খুললে জামাতের '
+                'রিমাইন্ডার ও ভাইব্রেশন বন্ধ করে দিতে পারে। পরের স্ক্রিনে '
+                'তালিকা থেকে JamaatTime বেছে নিয়ে "অপ্টিমাইজ করবেন না" '
+                'নির্বাচন করুন।',
+            en: 'Battery saving can stop jamaat reminders and vibration if you '
+                'do not open the app for a few days. On the next screen, pick '
+                'JamaatTime from the list and choose "Don\'t optimize".',
+          ),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.4,
+            color: Colors.grey.shade700,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(context.tr(bn: 'পরে', en: 'Later')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primaryGreen,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              context.tr(bn: 'অনুমতি দিন', en: 'Allow'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (allow == true) {
+      await BatteryOptimizationService.openSettings();
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _controller.didChangeAppLifecycleState(state);
@@ -228,6 +310,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              AnimatedBuilder(
+                                animation: _controller,
+                                builder: (context, _) {
+                                  if (_controller.exactAlarmsGranted) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: ExactAlarmWarningBanner(
+                                      onAllow: _controller
+                                          .requestExactAlarmPermission,
+                                    ),
+                                  );
+                                },
+                              ),
                               PrayerTableSection(controller: _controller),
                               const SizedBox(height: 14),
                               _AuxiliaryPrayerSections(controller: _controller),

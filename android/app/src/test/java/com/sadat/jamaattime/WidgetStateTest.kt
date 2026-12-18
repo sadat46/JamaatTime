@@ -399,4 +399,132 @@ class WidgetStateTest {
         assertEquals("06:15", WidgetState.formatHm(e, "HH:mm", "en"))
         assertEquals("০৬:১৫", WidgetState.formatHm(e, "HH:mm", "bn"))
     }
+
+    private fun ringDay(offset: Int): HorizonDay {
+        val cal = Calendar.getInstance(tz)
+        cal.clear()
+        cal.set(2026, 3, 13, 0, 0, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.DAY_OF_MONTH, offset)
+        val y = cal.get(Calendar.YEAR)
+        val m = cal.get(Calendar.MONTH) + 1
+        val d = cal.get(Calendar.DAY_OF_MONTH)
+        return HorizonDay(
+            midnight = cal.timeInMillis,
+            periods = prayerDay(y, m, d),
+            jamaat = jamaatDay(y, m, d),
+            islamicDate = "ring day $offset",
+        )
+    }
+
+    /// [days] consecutive ring entries starting at 2026-04-13, as WidgetService
+    /// writes them.
+    private fun ring(days: Int): List<HorizonDay> = (0 until days).map { ringDay(it) }
+
+    @Test
+    fun selectDayForMidnight_picksMatchingDay_fromMiddleOfRing() {
+        val raw = rawEn().copy(horizon = ring(8))
+        val today = WidgetState.localMidnightEpoch(epoch(2026, 4, 16, 9, 0))
+
+        val picked = WidgetState.selectDayForMidnight(raw, today)!!
+
+        assertEquals(today, picked.computeDay)
+        assertEquals(epoch(2026, 4, 16, 5, 0), picked.today["Fajr"])
+        assertEquals(epoch(2026, 4, 17, 5, 0), picked.fajrTomorrow)
+        assertEquals(epoch(2026, 4, 18, 5, 0), picked.fajrDayAfterTomorrow)
+        assertEquals("ring day 3", picked.islamicDate)
+        assertEquals("ring day 4", picked.islamicDateTomorrow)
+    }
+
+    @Test
+    fun selectDayForMidnight_lastRingDay_isUsable_withZeroTomorrowFajr() {
+        val raw = rawEn().copy(horizon = ring(8))
+        val today = WidgetState.localMidnightEpoch(epoch(2026, 4, 20, 9, 0))
+
+        val picked = WidgetState.selectDayForMidnight(raw, today)!!
+
+        assertEquals(today, picked.computeDay)
+        assertEquals(epoch(2026, 4, 20, 5, 0), picked.today["Fajr"])
+        // No successor: render the correct day without a cross-midnight
+        // countdown rather than dropping a whole day of headroom.
+        assertEquals(0L, picked.fajrTomorrow)
+        assertEquals(0L, picked.nextComputeDay)
+    }
+
+    @Test
+    fun selectDayForMidnight_ringOfOne_returnsThatDay() {
+        val raw = rawEn().copy(horizon = ring(1))
+        val today = WidgetState.localMidnightEpoch(epoch(2026, 4, 13, 9, 0))
+
+        assertEquals(today, WidgetState.selectDayForMidnight(raw, today)?.computeDay)
+    }
+
+    @Test
+    fun selectDayForMidnight_rejectsNonContiguousSuccessor() {
+        // readHorizon drops unparseable days, which compacts the list — so
+        // index+1 can be two calendar days ahead of index.
+        val compacted = ring(8).filterIndexed { i, _ -> i != 4 }
+        val raw = rawEn().copy(horizon = compacted)
+        val today = WidgetState.localMidnightEpoch(epoch(2026, 4, 16, 9, 0))
+
+        val picked = WidgetState.selectDayForMidnight(raw, today)!!
+
+        assertEquals(epoch(2026, 4, 16, 5, 0), picked.today["Fajr"])
+        assertNotEquals(epoch(2026, 4, 18, 5, 0), picked.fajrTomorrow)
+        assertEquals(0L, picked.fajrTomorrow)
+    }
+
+    @Test
+    fun promoteNextDayIfAvailable_fromRing_advancesComputeDayToToday() {
+        val stored = rawEn().copy(horizon = ring(8))
+        val today = WidgetState.localMidnightEpoch(epoch(2026, 4, 17, 8, 0))
+
+        val promoted = WidgetState.promoteNextDayIfAvailable(stored, today)!!
+
+        assertEquals(today, promoted.computeDay)
+        assertEquals(epoch(2026, 4, 17, 5, 0), promoted.today["Fajr"])
+        assertEquals("ring day 4", promoted.islamicDate)
+    }
+
+    @Test
+    fun nextBoundaryEpoch_whenPayloadExpired_retriesSoon_notAtMidnight() {
+        // Every epoch in the payload is already past: the ring could not cover
+        // today. Arming midnight alone here is what made an expired widget
+        // repaint the same stale data once a day, forever.
+        val raw = rawEn(jamaatTimes = jamaatEn())
+        val now = epoch(2026, 4, 20, 12, 0)
+        val midnight = WidgetState.nextLocalMidnightEpoch(now)
+
+        val boundary = WidgetState.nextBoundaryEpoch(now, raw, midnight)
+
+        assertNotEquals(midnight, boundary)
+        assertEquals(now + WidgetState.STALE_RETRY_MS, boundary)
+    }
+
+    @Test
+    fun nextBoundaryEpoch_expiredNearMidnight_prefersMidnight() {
+        val raw = rawEn(jamaatTimes = jamaatEn())
+        val now = epoch(2026, 4, 20, 23, 30)
+        val midnight = WidgetState.nextLocalMidnightEpoch(now)
+
+        assertEquals(midnight, WidgetState.nextBoundaryEpoch(now, raw, midnight))
+    }
+
+    @Test
+    fun isPayloadStale_distinguishesFreshFromExpired() {
+        val freshNow = epoch(2026, 4, 13, 9, 0)
+        val freshMidnight = WidgetState.localMidnightEpoch(freshNow)
+        assertFalse(
+            WidgetState.isPayloadStale(freshNow, rawEn(jamaatTimes = jamaatEn()), freshMidnight),
+        )
+
+        val laterNow = epoch(2026, 4, 20, 9, 0)
+        val laterMidnight = WidgetState.localMidnightEpoch(laterNow)
+        assertTrue(WidgetState.isPayloadStale(laterNow, rawEn(), laterMidnight))
+
+        // Never written at all.
+        assertTrue(
+            WidgetState.isPayloadStale(freshNow, rawEn(computeDay = 0L), freshMidnight),
+        )
+    }
 }

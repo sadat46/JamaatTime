@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../core/locale_text.dart';
 import '../../models/dua_model.dart';
 import '../../services/bookmark_service.dart';
@@ -8,11 +7,7 @@ class DuaCard extends StatefulWidget {
   final DuaModel dua;
   final VoidCallback? onTap;
 
-  const DuaCard({
-    super.key,
-    required this.dua,
-    this.onTap,
-  });
+  const DuaCard({super.key, required this.dua, this.onTap});
 
   @override
   State<DuaCard> createState() => _DuaCardState();
@@ -31,9 +26,7 @@ class _DuaCardState extends State<DuaCard> {
 
     return Card(
       elevation: 4,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: InkWell(
         onTap: widget.onTap,
@@ -98,11 +91,12 @@ class _DuaCardState extends State<DuaCard> {
                         return;
                       }
 
-                      final isNowBookmarked = await _bookmarkService.toggleBookmark(
-                        'dua',
-                        widget.dua.id,
-                        title: widget.dua.titleBangla,
-                      );
+                      final isNowBookmarked = await _bookmarkService
+                          .toggleBookmark(
+                            'dua',
+                            widget.dua.id,
+                            title: widget.dua.titleBangla,
+                          );
                       setState(() {});
 
                       if (mounted) {
@@ -166,11 +160,14 @@ class _DuaCardState extends State<DuaCard> {
                 child: Text(
                   widget.dua.arabicText,
                   textAlign: TextAlign.right,
-                  style: GoogleFonts.amiri(
+                  style: TextStyle(
+                    fontFamily: 'Amiri',
                     fontSize: 24,
                     fontWeight: FontWeight.w500,
                     height: 1.8,
-                    color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                    color:
+                        Theme.of(context).textTheme.bodyLarge?.color ??
+                        Colors.black87,
                   ),
                 ),
               ),
@@ -205,18 +202,16 @@ class _DuaCardState extends State<DuaCard> {
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.6,
-                    color: Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87,
+                    color:
+                        Theme.of(context).textTheme.bodyLarge?.color ??
+                        Colors.black87,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Icon(
-                    Icons.library_books,
-                    size: 16,
-                    color: Colors.grey[600],
-                  ),
+                  Icon(Icons.library_books, size: 16, color: Colors.grey[600]),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

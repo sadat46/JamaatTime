@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jamaat_time/core/app_locale_controller.dart';
@@ -28,6 +28,7 @@ void main() {
               Map<String, DateTime?>? tomorrowPrayerTimes,
               Map<String, dynamic>? todayJamaatTimes,
               Map<String, dynamic>? tomorrowJamaatTimes,
+              List<Map<String, DateTime?>>? dailyPrayerTimes,
             }) async {
               calls.add(Map.of(todayPrayerTimes));
               if (calls.length == 1) {
@@ -36,7 +37,7 @@ void main() {
               }
               return true;
             },
-        onAutoVibration: (jamaatTimes) async {
+        onAutoVibration: (jamaatTimes, {dailyJamaatTimes}) async {
           autoVibrationCalls.add(
             jamaatTimes == null ? null : Map<String, dynamic>.of(jamaatTimes),
           );
@@ -92,6 +93,7 @@ void main() {
               Map<String, DateTime?>? tomorrowPrayerTimes,
               Map<String, dynamic>? todayJamaatTimes,
               Map<String, dynamic>? tomorrowJamaatTimes,
+              List<Map<String, DateTime?>>? dailyPrayerTimes,
             }) async {
               calls.add(Map.of(todayPrayerTimes));
               if (calls.length == 1) {
@@ -160,6 +162,7 @@ void main() {
             Map<String, DateTime?>? tomorrowPrayerTimes,
             Map<String, dynamic>? todayJamaatTimes,
             Map<String, dynamic>? tomorrowJamaatTimes,
+            List<Map<String, DateTime?>>? dailyPrayerTimes,
           }) async {
             calls.add(Map.of(todayPrayerTimes));
             return true;
@@ -201,6 +204,7 @@ void main() {
             Map<String, DateTime?>? tomorrowPrayerTimes,
             Map<String, dynamic>? todayJamaatTimes,
             Map<String, dynamic>? tomorrowJamaatTimes,
+            List<Map<String, DateTime?>>? dailyPrayerTimes,
           }) async {
             capturedTodayJamaat = todayJamaatTimes;
             capturedTomorrowJamaat = tomorrowJamaatTimes;
@@ -238,7 +242,8 @@ HomeNotificationScheduler _scheduler({
     scheduleAllNotifications: onSchedule,
     scheduleJamaatNotifications:
         onScheduleJamaat ?? ({todayJamaatTimes, tomorrowJamaatTimes}) async {},
-    rescheduleAutoVibration: onAutoVibration ?? (_) async {},
+    rescheduleAutoVibration:
+        onAutoVibration ?? (_, {dailyJamaatTimes}) async {},
   );
 }
 
@@ -271,3 +276,4 @@ const _serverJamaatLocation = JamaatLocation(
   source: JamaatSource.serverMosque,
   city: 'Dhaka',
 );
+
