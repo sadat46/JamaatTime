@@ -3,6 +3,19 @@ allprojects {
         google()
         mavenCentral()
     }
+    // home_widget asks for "kotlinx-coroutines-android:1.+", which resolved to
+    // 1.12.0-rc01 in Dec 2026: built with Kotlin 2.3, so home_widget no longer
+    // compiles against our Kotlin 2.1 plugin. 1.11.0 is the last version that
+    // built; lift this only together with the Kotlin Gradle plugin.
+    configurations.all {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.jetbrains.kotlinx" &&
+                requested.name.startsWith("kotlinx-coroutines-")
+            ) {
+                useVersion("1.11.0")
+            }
+        }
+    }
 }
 
 val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
