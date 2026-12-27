@@ -72,7 +72,7 @@
   ```
   jamaat_times/
     dhaka/
-      2024-06-28/
+      06-28/            # MM-DD, the same times every year
         times: {
           fajr: "04:30",
           dhuhr: "13:00",

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:csv/csv.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../utils/jamaat_day_key.dart';
 import 'settings_service.dart';
 
 /// Fajr / Dhuhr / Asr / Isha — Maghrib is intentionally absent because it's
@@ -48,7 +49,8 @@ class LocalJamaatTimes {
 }
 
 /// Loads `assets/data/local.csv` once, caches it, and combines bundled
-/// defaults with per-date user overrides stored locally.
+/// defaults with user overrides stored locally. Both are keyed by day of the
+/// year, so they apply every year.
 ///
 /// Phase 4 of PRAYER_LOCATION_FIX_PLAN. Local Mosque mode never uploads
 /// anywhere; overrides are device-local only.
@@ -82,26 +84,30 @@ class LocalJamaatService {
 
   /// Effective Local Mosque Jamaat times for [date].
   ///
-  /// Order: user override (if any) → bundled CSV default → null.
+  /// Order: user override (if any) → bundled CSV default → null. A
+  /// 29 February with neither follows the 28th, including its override.
   Future<LocalJamaatTimes?> getEffectiveTimesForDate(DateTime date) async {
-    final key = _dateKey(date);
     final overrides = await _readOverrides();
-    final override = overrides[key];
-    if (override != null) return override;
     final csv = await _loadCsv();
-    return csv[key];
+    final key = jamaatDayKey(date);
+    return overrides[key] ??
+        csv[key] ??
+        (key == jamaatLeapDayKey
+            ? overrides[jamaatLeapDayFallbackKey] ??
+                  csv[jamaatLeapDayFallbackKey]
+            : null);
   }
 
   /// User override for [date], or null if none has been saved.
   Future<LocalJamaatTimes?> getOverrideForDate(DateTime date) async {
     final overrides = await _readOverrides();
-    return overrides[_dateKey(date)];
+    return overrides[jamaatDayKey(date)];
   }
 
   /// Bundled CSV default for [date], or null if the asset has no entry.
   Future<LocalJamaatTimes?> getCsvDefaultForDate(DateTime date) async {
     final csv = await _loadCsv();
-    return csv[_dateKey(date)];
+    return csv[jamaatDayKey(date)];
   }
 
   /// Save a user-edited override for [date]. Never uploads anywhere.
@@ -110,14 +116,14 @@ class LocalJamaatService {
     LocalJamaatTimes times,
   ) async {
     final overrides = await _readOverrides();
-    overrides[_dateKey(date)] = times;
+    overrides[jamaatDayKey(date)] = times;
     await _writeOverrides(overrides);
   }
 
   /// Remove the override for [date], returning it to the bundled CSV default.
   Future<void> clearOverrideForDate(DateTime date) async {
     final overrides = await _readOverrides();
-    if (overrides.remove(_dateKey(date)) == null) return;
+    if (overrides.remove(jamaatDayKey(date)) == null) return;
     await _writeOverrides(overrides);
   }
 
@@ -161,14 +167,6 @@ class LocalJamaatService {
     return '$h:$m';
   }
 
-  /// Convert any date to the canonical `YYYY-MM-DD` storage key.
-  static String _dateKey(DateTime date) {
-    final y = date.year.toString().padLeft(4, '0');
-    final m = date.month.toString().padLeft(2, '0');
-    final d = date.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
-  }
-
   // ──────────────────────────────────────────────────────────────────────────
   // CSV loader
   // ──────────────────────────────────────────────────────────────────────────
@@ -195,8 +193,8 @@ class LocalJamaatService {
       if (row.length < 5) continue;
       final dateRaw = row[0]?.toString().trim() ?? '';
       if (dateRaw.isEmpty) continue;
-      final date = _parseCsvDate(dateRaw);
-      if (date == null) continue;
+      final dayKey = parseJamaatDayKey(dateRaw);
+      if (dayKey == null) continue;
 
       final fajr = parseTimeInput(row[1]?.toString() ?? '');
       final dhuhr = parseTimeInput(row[2]?.toString() ?? '');
@@ -206,7 +204,7 @@ class LocalJamaatService {
         continue;
       }
 
-      result[_dateKey(date)] = LocalJamaatTimes(
+      result[dayKey] = LocalJamaatTimes(
         fajr: fajr,
         dhuhr: dhuhr,
         asr: asr,
@@ -214,18 +212,6 @@ class LocalJamaatService {
       );
     }
     return result;
-  }
-
-  /// Accepts `D/M/YYYY`, `DD/MM/YYYY`, `D-M-YYYY`, `DD-MM-YYYY` (day-first).
-  static DateTime? _parseCsvDate(String raw) {
-    final parts = raw.split(RegExp(r'[\/\-]'));
-    if (parts.length != 3) return null;
-    final day = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final year = int.tryParse(parts[2]);
-    if (day == null || month == null || year == null) return null;
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    return DateTime(year, month, day);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -239,19 +225,34 @@ class LocalJamaatService {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return <String, LocalJamaatTimes>{};
       final result = <String, LocalJamaatTimes>{};
-      decoded.forEach((key, value) {
-        if (key is! String || value is! Map) return;
+      // Overrides saved before timetables became yearless have YYYY-MM-DD keys.
+      // Applying keys in descending length order, then by date, lets a newer
+      // year beat an older one and a yearless key beat both.
+      final keys = decoded.keys.whereType<String>().toList()
+        ..sort((a, b) {
+          final byLength = b.length.compareTo(a.length);
+          return byLength != 0 ? byLength : a.compareTo(b);
+        });
+      for (final key in keys) {
+        final dayKey = _overrideDayKey(key);
+        final value = decoded[key];
+        if (dayKey == null || value is! Map) continue;
         final times = LocalJamaatTimes.tryFromJson(
           Map<String, dynamic>.from(value),
         );
         if (times != null) {
-          result[key] = times;
+          result[dayKey] = times;
         }
-      });
+      }
       return result;
     } catch (_) {
       return <String, LocalJamaatTimes>{};
     }
+  }
+
+  static String? _overrideDayKey(String key) {
+    final match = RegExp(r'^(?:\d{4}-)?(\d{2}-\d{2})$').firstMatch(key);
+    return match?.group(1);
   }
 
   Future<void> _writeOverrides(

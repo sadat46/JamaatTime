@@ -389,7 +389,7 @@ class SettingsService {
 
   // ──────────────────────────────────────────────────────────────────────────
   // Local Mosque Jamaat overrides (Phase 4). Stored as a single JSON string
-  // keyed by date (YYYY-MM-DD); device-local only, never uploaded.
+  // keyed by day of the year (MM-DD); device-local only, never uploaded.
   // ──────────────────────────────────────────────────────────────────────────
 
   static const String _keyLocalJamaatOverrides = 'local_jamaat_overrides';

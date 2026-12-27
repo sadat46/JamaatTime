@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../core/locale_text.dart';
 import '../services/local_jamaat_service.dart';
 
-/// Settings page for editing per-date Local Mosque Jamaat times.
+/// Settings page for editing Local Mosque Jamaat times by day of the year.
 ///
 /// Pre-fills each date with the effective times (user override first, bundled
 /// CSV default second). Save writes a new override; Reset deletes one and the
@@ -67,8 +67,7 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
       _statusMessage = null;
     });
     final override = await _service.getOverrideForDate(_selectedDate);
-    final effective =
-        override ?? await _service.getCsvDefaultForDate(_selectedDate);
+    final effective = await _service.getEffectiveTimesForDate(_selectedDate);
     if (!mounted) return;
     setState(() {
       _hasOverride = override != null;
@@ -123,8 +122,8 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(2024, 1, 1),
-      lastDate: DateTime(2030, 12, 31),
+      firstDate: DateTime(_selectedDate.year, 1, 1),
+      lastDate: DateTime(_selectedDate.year, 12, 31),
     );
     if (picked == null) return;
     setState(() {
@@ -188,8 +187,8 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
           ),
           content: Text(
             context.tr(
-              bn: 'এই তারিখের জামাত সময় সংরক্ষণ করা হয়েছে।',
-              en: 'Jamaat times for this date have been saved.',
+              bn: 'এই তারিখের জামাত সময় প্রতি বছরের জন্য সংরক্ষণ করা হয়েছে।',
+              en: 'Jamaat times for this date have been saved for every year.',
             ),
             textAlign: TextAlign.center,
           ),
@@ -211,7 +210,7 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
     });
     await _service.clearOverrideForDate(_selectedDate);
     if (!mounted) return;
-    final fallback = await _service.getCsvDefaultForDate(_selectedDate);
+    final fallback = await _service.getEffectiveTimesForDate(_selectedDate);
     if (!mounted) return;
     setState(() {
       _saving = false;
@@ -233,8 +232,7 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dateLabel =
-        DateFormat('EEE, d MMM yyyy').format(_selectedDate);
+    final dateLabel = DateFormat('d MMMM').format(_selectedDate);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -253,8 +251,8 @@ class _LocalJamaatEditScreenState extends State<LocalJamaatEditScreen> {
                     subtitle: Text(
                       _hasOverride
                           ? context.tr(
-                              bn: 'এই তারিখের জন্য কাস্টম সময় সংরক্ষিত',
-                              en: 'Custom override saved for this date',
+                              bn: 'এই তারিখে প্রতি বছর কাস্টম সময় ব্যবহার হবে',
+                              en: 'Custom times used on this date every year',
                             )
                           : context.tr(
                               bn: 'বান্ডল করা ডিফল্ট ব্যবহার হচ্ছে',

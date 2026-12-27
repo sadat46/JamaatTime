@@ -7,18 +7,15 @@ void main() {
   test('admin bulk instruction lines are localized for English', () {
     final lines = adminBulkInstructionLines(const Locale('en'));
 
-    expect(lines, hasLength(8));
+    expect(lines, hasLength(7));
     expect(lines.first, '• Import CSV: Upload CSV file with jamaat times');
-    expect(
-      lines.last,
-      '• Generate Savar Cantt Times: Create specific times for Savar Cantt',
-    );
+    expect(lines, contains('• No year needed: one file is used every year'));
   });
 
   test('admin bulk instruction lines are localized for Bengali', () {
     final lines = adminBulkInstructionLines(const Locale('bn'));
 
-    expect(lines, hasLength(8));
+    expect(lines, hasLength(7));
     expect(lines.first, contains('CSV'));
     expect(
       lines.first,

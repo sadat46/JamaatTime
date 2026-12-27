@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:developer' as developer;
 import '../core/firebase_bootstrap.dart';
+import '../utils/jamaat_day_key.dart';
 
 class JamaatService {
   static final JamaatService _instance = JamaatService._internal();
@@ -44,13 +45,12 @@ class JamaatService {
     }
   }
 
-  /// Save jamaat times for a specific city and date
+  /// Save jamaat times for a city on one day of every year ([dayKey] is `MM-DD`).
   Future<void> saveJamaatTimes({
     required String city,
-    required DateTime date,
+    required String dayKey,
     required Map<String, String> times,
   }) async {
-    final dateString = _formatDate(date);
     final cityKey = city.toLowerCase().replaceAll(' ', '_');
 
     if (await firebaseReady) {
@@ -60,9 +60,9 @@ class JamaatService {
           .collection('jamaat_times')
           .doc(cityKey)
           .collection('daily_times')
-          .doc(dateString)
+          .doc(dayKey)
           .set({
-            'date': dateString,
+            'date': dayKey,
             'city': city,
             'times': times,
             'updated_at': FieldValue.serverTimestamp(),
@@ -70,10 +70,10 @@ class JamaatService {
           }, SetOptions(merge: true));
 
       // Invalidate cache so getJamaatTimes re-reads fresh data.
-      _cache.remove(_getCacheKey(city, date));
+      _evict(city, dayKey);
 
       developer.log(
-        'Jamaat times saved to Firebase for $city on $dateString',
+        'Jamaat times saved to Firebase for $city on $dayKey',
         name: 'JamaatService',
       );
       return;
@@ -91,7 +91,8 @@ class JamaatService {
     bool forceRefresh = false,
   }) async {
     try {
-      final cacheKey = _getCacheKey(city, date);
+      final dayKey = jamaatDayKey(date);
+      final cacheKey = _getCacheKey(city, dayKey);
 
       // Check cache first (skip if forceRefresh is true)
       if (!forceRefresh && _cache.containsKey(cacheKey)) {
@@ -99,7 +100,7 @@ class JamaatService {
         final cacheExpiry = _getSmartCacheExpiry(date);
         if (!cached.isExpired(cacheExpiry)) {
           developer.log(
-            'Cache hit for $city on ${_formatDate(date)} (expiry: ${cacheExpiry.inMinutes}min)',
+            'Cache hit for $city on $dayKey (expiry: ${cacheExpiry.inMinutes}min)',
             name: 'JamaatService',
           );
           return Map<String, String>.from(cached.times);
@@ -112,27 +113,31 @@ class JamaatService {
       // Log if force refresh was requested
       if (forceRefresh) {
         developer.log(
-          'Force refresh requested for $city on ${_formatDate(date)}',
+          'Force refresh requested for $city on $dayKey',
           name: 'JamaatService',
         );
       }
 
-      final dateString = _formatDate(date);
       final cityKey = city.toLowerCase().replaceAll(' ', '_');
 
       if (await firebaseReady) {
         // Try Firebase first
         try {
-          final doc = await _firestore
+          final days = _firestore
               .collection('jamaat_times')
               .doc(cityKey)
-              .collection('daily_times')
-              .doc(dateString)
-              .get();
+              .collection('daily_times');
+          final docs = await Future.wait([
+            if (dayKey == jamaatLeapDayKey)
+              days.doc(jamaatLeapDayFallbackKey).get(),
+            days.doc(dayKey).get(),
+          ]);
 
-          if (doc.exists) {
-            final data = doc.data()!;
-            final times = Map<String, String>.from(data['times'] ?? {});
+          if (docs.any((doc) => doc.exists)) {
+            final times = <String, String>{
+              for (final doc in docs)
+                ...Map<String, String>.from(doc.data()?['times'] ?? {}),
+            };
 
             // Cache the result
             _cache[cacheKey] = _CachedJamaatTimes(
@@ -177,115 +182,29 @@ class JamaatService {
       return;
     }
     final cityKey = city.toLowerCase().replaceAll(' ', '_');
-    final dateString = _formatDate(date);
+    final dayKey = jamaatDayKey(date);
 
     // 1. Clear cache for this city/date
-    final cacheKey = _getCacheKey(city, date);
-    _cache.remove(cacheKey);
+    _evict(city, dayKey);
 
     // 2. Save with correct schema (nested under 'times')
     await _firestore
         .collection('jamaat_times')
         .doc(cityKey)
         .collection('daily_times')
-        .doc(dateString)
+        .doc(dayKey)
         .set({
+          'date': dayKey,
+          'city': city,
           'times': {prayerName.toLowerCase(): time},
           'updated_at': FieldValue.serverTimestamp(),
           ..._identityStamp(),
         }, SetOptions(merge: true));
 
     developer.log(
-      'Updated $prayerName time for $city on $dateString: $time',
+      'Updated $prayerName time for $city on $dayKey: $time',
       name: 'JamaatService',
     );
-  }
-
-  /// Get jamaat times for a date range
-  Future<Map<String, Map<String, String>>> getJamaatTimesRange({
-    required String city,
-    required DateTime startDate,
-    required DateTime endDate,
-  }) async {
-    if (!await firebaseReady) {
-      return {};
-    }
-    try {
-      final cityKey = city.toLowerCase().replaceAll(' ', '_');
-      final startString = _formatDate(startDate);
-      final endString = _formatDate(endDate);
-
-      final query = await _firestore
-          .collection('jamaat_times')
-          .doc(cityKey)
-          .collection('daily_times')
-          .where('date', isGreaterThanOrEqualTo: startString)
-          .where('date', isLessThanOrEqualTo: endString)
-          .get();
-
-      final Map<String, Map<String, String>> result = {};
-      for (final doc in query.docs) {
-        final data = doc.data();
-        final date = data['date'] as String;
-        final times = Map<String, String>.from(data['times'] ?? {});
-        result[date] = times;
-      }
-
-      return result;
-    } catch (e) {
-      developer.log(
-        'Error getting jamaat times range for $city: $e',
-        name: 'JamaatService',
-        error: e,
-      );
-      return {};
-    }
-  }
-
-  /// Bulk save jamaat times for multiple dates
-  Future<void> bulkSaveJamaatTimes({
-    required String city,
-    required Map<String, Map<String, String>> timesByDate,
-  }) async {
-    final cityKey = city.toLowerCase().replaceAll(' ', '_');
-
-    if (await firebaseReady) {
-      final batch = _firestore.batch();
-
-      for (final entry in timesByDate.entries) {
-        final dateString = entry.key;
-        final times = entry.value;
-
-        final docRef = _firestore
-            .collection('jamaat_times')
-            .doc(cityKey)
-            .collection('daily_times')
-            .doc(dateString);
-
-        batch.set(docRef, {
-          'date': dateString,
-          'city': city,
-          'times': times,
-          'updated_at': FieldValue.serverTimestamp(),
-          ..._identityStamp(),
-        }, SetOptions(merge: true));
-      }
-
-      await batch.commit();
-
-      for (final entry in timesByDate.entries) {
-        final dateOnly = DateTime.parse(entry.key);
-        _cache.remove(_getCacheKey(city, dateOnly));
-      }
-
-      developer.log(
-        'Bulk saved ${timesByDate.length} days of jamaat times to Firebase for $city',
-        name: 'JamaatService',
-      );
-      return;
-    }
-
-    throw StateError('Firebase is unavailable; jamaat times were not saved');
   }
 
   /// Get all available cities with jamaat times
@@ -306,77 +225,15 @@ class JamaatService {
     }
   }
 
-  /// Check if jamaat times exist for a city and date
-  Future<bool> hasJamaatTimes({
-    required String city,
-    required DateTime date,
-  }) async {
-    if (!await firebaseReady) {
-      return false;
-    }
-    try {
-      final dateString = _formatDate(date);
-      final cityKey = city.toLowerCase().replaceAll(' ', '_');
-
-      final doc = await _firestore
-          .collection('jamaat_times')
-          .doc(cityKey)
-          .collection('daily_times')
-          .doc(dateString)
-          .get();
-
-      return doc.exists;
-    } catch (e) {
-      developer.log(
-        'Error checking jamaat times existence for $city: $e',
-        name: 'JamaatService',
-        error: e,
-      );
-      return false;
-    }
+  String _getCacheKey(String city, String dayKey) {
+    return '${city.toLowerCase().replaceAll(' ', '_')}_$dayKey';
   }
 
-  /// Delete jamaat times for a specific city and date
-  Future<void> deleteJamaatTimes({
-    required String city,
-    required DateTime date,
-  }) async {
-    if (!await firebaseReady) {
-      return;
+  void _evict(String city, String dayKey) {
+    _cache.remove(_getCacheKey(city, dayKey));
+    if (dayKey == jamaatLeapDayFallbackKey) {
+      _cache.remove(_getCacheKey(city, jamaatLeapDayKey));
     }
-    try {
-      final dateString = _formatDate(date);
-      final cityKey = city.toLowerCase().replaceAll(' ', '_');
-
-      await _firestore
-          .collection('jamaat_times')
-          .doc(cityKey)
-          .collection('daily_times')
-          .doc(dateString)
-          .delete();
-
-      developer.log(
-        'Jamaat times deleted for $city on $dateString',
-        name: 'JamaatService',
-      );
-    } catch (e) {
-      developer.log(
-        'Error deleting jamaat times for $city: $e',
-        name: 'JamaatService',
-        error: e,
-      );
-      rethrow;
-    }
-  }
-
-  /// Helper method to format date as YYYY-MM-DD
-  String _formatDate(DateTime date) {
-    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-  }
-
-  /// Generate cache key from city and date
-  String _getCacheKey(String city, DateTime date) {
-    return '${city.toLowerCase().replaceAll(' ', '_')}_${_formatDate(date)}';
   }
 }
 

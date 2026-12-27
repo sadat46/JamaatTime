@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:csv/csv.dart';
 import '../services/jamaat_service.dart';
 import '../services/location_config_service.dart';
 import '../services/prayer_time_engine.dart';
@@ -11,6 +10,7 @@ import '../services/prayer_aux_calculator.dart';
 import '../models/location_config.dart';
 import '../core/constants.dart';
 import '../core/locale_text.dart';
+import '../utils/jamaat_csv_parser.dart';
 import '../utils/jamaat_time_input_formatter.dart';
 import 'package:intl/intl.dart';
 import 'package:adhan_dart/adhan_dart.dart';
@@ -21,24 +21,22 @@ List<String> adminBulkInstructionLines(Locale locale) {
     return const [
       '• Import CSV: Upload CSV file with jamaat times',
       '• CSV Format: Date, Fajr, Dhuhr, Asr, Sunset/Maghrib, Isha',
-      '• Date formats: YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, MM/DD/YYYY',
+      '• Date formats: 15-Jan, 15-01 or 15/01 (day first)',
+      '• No year needed: one file is used every year',
       '• Empty cells are automatically skipped',
       '• Sunset times are converted to Maghrib (+3 minutes)',
       '• Export CSV: Download current data as CSV',
-      '• Generate Year: Create default times for entire year',
-      '• Generate Savar Cantt Times: Create specific times for Savar Cantt',
     ];
   }
 
   return const [
     '• Import CSV: জামাতের সময়সহ CSV ফাইল আপলোড করুন',
     '• CSV Format: Date, Fajr, Dhuhr, Asr, Sunset/Maghrib, Isha',
-    '• Date formats: YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, MM/DD/YYYY',
+    '• Date formats: 15-Jan, 15-01 বা 15/01 (আগে দিন)',
+    '• বছর লাগবে না: একটি ফাইলই প্রতি বছর ব্যবহার হবে',
     '• ফাঁকা সেল স্বয়ংক্রিয়ভাবে বাদ দেওয়া হয়',
     '• Sunset সময় স্বয়ংক্রিয়ভাবে Maghrib এ রূপান্তর হয় (+3 minutes)',
     '• Export CSV: বর্তমান ডেটা CSV হিসেবে ডাউনলোড করুন',
-    '• Generate Year: পুরো বছরের ডিফল্ট সময় তৈরি করুন',
-    '• Generate Savar Cantt Times: সাভার ক্যান্টনমেন্টের নির্দিষ্ট সময় তৈরি করুন',
   ];
 }
 
@@ -71,10 +69,6 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
   bool _adminLoading = false;
   String? _adminMsg;
   String? _editingPrayer;
-
-  // Bulk import settings
-  int _selectedYear = DateTime.now().year;
-  bool _overwriteExisting = false;
 
   @override
   void initState() {
@@ -117,10 +111,10 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
         for (final prayer in _prayers) {
           final key = prayer.toLowerCase();
           final controller = _jamaatControllers[prayer];
-          if (controller != null && times.containsKey(key)) {
+          if (controller != null) {
             final time = times[key];
-            if (time != null && time.toString().isNotEmpty && time != '-') {
-              controller.text = time.toString();
+            if (time != null && time.isNotEmpty && time != '-') {
+              controller.text = time;
             } else {
               controller.clear();
             }
@@ -131,6 +125,10 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
           _adminLoading = false;
         });
       } else {
+        // Maghrib is calculated, not stored, so it stays filled in.
+        for (final prayer in _prayers.where((p) => p != 'Maghrib')) {
+          _jamaatControllers[prayer]?.clear();
+        }
         setState(() {
           _adminLoading = false;
         });
@@ -182,203 +180,78 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
             bytes[2] == 0xBF) {
           bytes = bytes.sublist(3);
         }
-        final csvString = String.fromCharCodes(bytes).replaceAll('\r\n', '\n');
-        final csvData = const CsvToListConverter(
-          shouldParseNumbers: false,
-          eol: '\n',
-        ).convert(csvString);
-
-        if (csvData.length < 2) {
+        final csv = parseJamaatCsv(String.fromCharCodes(bytes));
+        if (csv.error != null) {
           setState(() {
-            _message = context.tr(
-              bn: 'CSV ফাইলে কমপক্ষে একটি হেডার এবং একটি ডেটা সারি থাকতে হবে',
-              en: 'CSV file must have at least a header and one data row',
-            );
+            _message = switch (csv.error!) {
+              JamaatCsvError.tooShort => context.tr(
+                bn: 'CSV ফাইলে কমপক্ষে একটি হেডার এবং একটি ডেটা সারি থাকতে হবে',
+                en: 'CSV file must have at least a header and one data row',
+              ),
+              JamaatCsvError.missingDateColumn => context.tr(
+                bn: 'CSV ফাইলে Date কলাম থাকতে হবে',
+                en: 'CSV must contain a Date column',
+              ),
+            };
             _isSuccess = false;
           });
           return;
         }
 
-        // Check CSV format and determine column mapping
-        final header = csvData[0];
-
-        // Determine column indices based on header
-        int dateIndex = -1;
-        int fajrIndex = -1;
-        int dhuhrIndex = -1;
-        int asrIndex = -1;
-        int maghribIndex = -1;
-        int sunsetIndex = -1;
-        int ishaIndex = -1;
-
-        for (int i = 0; i < header.length; i++) {
-          final column = header[i].toString().toLowerCase().trim();
-          if (column.contains('date')) {
-            dateIndex = i;
-          } else if (column.contains('fajr')) {
-            fajrIndex = i;
-          } else if (column.contains('dhuhr') || column.contains('zuhr')) {
-            dhuhrIndex = i;
-          } else if (column.contains('asr')) {
-            asrIndex = i;
-          } else if (column.contains('maghrib') || column.contains('magrib')) {
-            maghribIndex = i;
-          } else if (column.contains('sunset')) {
-            sunsetIndex = i;
-          } else if (column.contains('isha')) {
-            ishaIndex = i;
-          }
-        }
-
-        if (dateIndex == -1) {
-          setState(() {
-            _message = context.tr(
-              bn: 'CSV ফাইলে Date কলাম থাকতে হবে',
-              en: 'CSV must contain a Date column',
+        final city = _selectedCity;
+        var importedCount = 0;
+        var saveFailures = 0;
+        String? firstSaveError;
+        for (final entry in csv.timesByDay.entries) {
+          try {
+            await _jamaatService.saveJamaatTimes(
+              city: city,
+              dayKey: entry.key,
+              times: entry.value,
             );
-            _isSuccess = false;
-          });
-          return;
-        }
-
-        // Process CSV data
-        int importedCount = 0;
-        int failedCount = 0;
-        int skippedCount = 0;
-        String? firstFailureReason;
-        for (int i = 1; i < csvData.length; i++) {
-          final row = csvData[i];
-          if (row.length > dateIndex) {
-            // Handle null values safely
-            final date = row[dateIndex]?.toString().trim() ?? '';
-            if (date.isEmpty) {
-              skippedCount++;
-              continue;
-            }
-
-            // Create times map with null safety
-            final times = <String, String>{};
-
-            // Add times based on column mapping
-            if (fajrIndex >= 0 &&
-                fajrIndex < row.length &&
-                row[fajrIndex] != null &&
-                row[fajrIndex].toString().trim().isNotEmpty) {
-              times['fajr'] = row[fajrIndex].toString().trim();
-            }
-
-            if (dhuhrIndex >= 0 &&
-                dhuhrIndex < row.length &&
-                row[dhuhrIndex] != null &&
-                row[dhuhrIndex].toString().trim().isNotEmpty) {
-              times['dhuhr'] = row[dhuhrIndex].toString().trim();
-            }
-
-            if (asrIndex >= 0 &&
-                asrIndex < row.length &&
-                row[asrIndex] != null &&
-                row[asrIndex].toString().trim().isNotEmpty) {
-              times['asr'] = row[asrIndex].toString().trim();
-            }
-
-            // Handle Maghrib time - check if we have sunset time and calculate Maghrib
-            if (sunsetIndex >= 0 &&
-                sunsetIndex < row.length &&
-                row[sunsetIndex] != null &&
-                row[sunsetIndex].toString().trim().isNotEmpty) {
-              final sunsetTime = row[sunsetIndex].toString().trim();
-              times['maghrib'] = _calculateMaghribFromSunset(sunsetTime);
-            } else if (maghribIndex >= 0 &&
-                maghribIndex < row.length &&
-                row[maghribIndex] != null &&
-                row[maghribIndex].toString().trim().isNotEmpty) {
-              times['maghrib'] = row[maghribIndex].toString().trim();
-            }
-
-            if (ishaIndex >= 0 &&
-                ishaIndex < row.length &&
-                row[ishaIndex] != null &&
-                row[ishaIndex].toString().trim().isNotEmpty) {
-              times['isha'] = row[ishaIndex].toString().trim();
-            }
-
-            // Only save if we have at least one time
-            if (times.isEmpty) {
-              skippedCount++;
-              continue;
-            }
-
-            final parsedDate = _parseDate(date);
-            if (parsedDate == null) {
-              failedCount++;
-              firstFailureReason ??= context.tr(
-                bn: 'সারি $i: তারিখ "$date" পার্স করা যায়নি',
-                en: 'Row $i: could not parse date "$date"',
-              );
-              continue;
-            }
-
-            try {
-              await _jamaatService.saveJamaatTimes(
-                city: _selectedCity,
-                date: parsedDate,
-                times: times,
-              );
-              importedCount++;
-            } catch (e) {
-              failedCount++;
-              firstFailureReason ??= context.tr(
-                bn: 'সারি $i: $e',
-                en: 'Row $i: $e',
-              );
-              debugPrint('Error importing row $i ($date): $e');
-            }
+            importedCount++;
+          } catch (e) {
+            saveFailures++;
+            firstSaveError ??= '${entry.key}: $e';
+            debugPrint('Error importing ${entry.key}: $e');
           }
         }
+        if (!mounted) return;
 
-        final allOk = failedCount == 0 && importedCount > 0;
-        final summary = StringBuffer()
-          ..write(
+        final failedCount = csv.failures.length + saveFailures;
+        final firstFailure = csv.failures.isNotEmpty
+            ? _describeRowFailure(csv.failures.first)
+            : firstSaveError;
+        final counts = [
+          context.tr(
+            bn: 'ইমপোর্ট সম্পন্ন: $city এর $importedCount দিন সংরক্ষিত',
+            en: 'Import complete: $importedCount days saved for $city',
+          ),
+          if (failedCount > 0)
+            context.tr(bn: '$failedCount ব্যর্থ', en: '$failedCount failed'),
+          if (csv.skippedRows > 0)
             context.tr(
-              bn: 'ইমপোর্ট সম্পন্ন: $importedCount/${csvData.length - 1} সারি সংরক্ষিত',
-              en: 'Import complete: $importedCount/${csvData.length - 1} rows saved',
+              bn: '${csv.skippedRows} বাদ',
+              en: '${csv.skippedRows} skipped',
             ),
-          );
-        if (failedCount > 0) {
-          summary
-            ..write(' · ')
-            ..write(
-              context.tr(
-                bn: '$failedCount ব্যর্থ',
-                en: '$failedCount failed',
-              ),
-            );
-        }
-        if (skippedCount > 0) {
-          summary
-            ..write(' · ')
-            ..write(
-              context.tr(
-                bn: '$skippedCount বাদ',
-                en: '$skippedCount skipped',
-              ),
-            );
-        }
-        if (firstFailureReason != null) {
-          summary
-            ..write('\n')
-            ..write(
-              context.tr(
-                bn: 'প্রথম ত্রুটি: ',
-                en: 'First failure: ',
-              ),
-            )
-            ..write(firstFailureReason);
-        }
+          if (csv.duplicateRows > 0)
+            context.tr(
+              bn: '${csv.duplicateRows} পুনরাবৃত্তি (শেষেরটি রাখা হয়েছে)',
+              en: '${csv.duplicateRows} repeated (last one kept)',
+            ),
+          if (csv.missingDays > 0)
+            context.tr(
+              bn: 'বছরের ${csv.missingDays} দিন ফাইলে নেই',
+              en: '${csv.missingDays} days of the year not in file',
+            ),
+        ].join(' · ');
         setState(() {
-          _message = summary.toString();
-          _isSuccess = allOk;
+          _message = firstFailure == null
+              ? counts
+              : '$counts\n${context.tr(bn: 'প্রথম ত্রুটি:', en: 'First failure:')} $firstFailure';
+          _isSuccess = failedCount == 0 && importedCount > 0;
         });
+        if (city == _selectedCity) _loadJamaatTimes();
       }
     } catch (e) {
       setState(() {
@@ -389,8 +262,21 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
         _isSuccess = false;
       });
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String _describeRowFailure(JamaatCsvRowFailure failure) {
+    return switch (failure.problem) {
+      JamaatCsvRowProblem.invalidDate => context.tr(
+        bn: 'সারি ${failure.line}: তারিখ "${failure.value}" সঠিক নয়',
+        en: 'Row ${failure.line}: invalid date "${failure.value}"',
+      ),
+      JamaatCsvRowProblem.invalidTime => context.tr(
+        bn: 'সারি ${failure.line}: সময় "${failure.value}" সঠিক নয়',
+        en: 'Row ${failure.line}: invalid time "${failure.value}"',
+      ),
+    };
   }
 
   Future<void> _exportToCSV() async {
@@ -404,19 +290,20 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
         ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'],
       ];
 
-      DateTime currentDate = DateTime(_selectedYear, 1, 1);
-      final endDate = DateTime(_selectedYear, 12, 31);
-
-      while (currentDate.isBefore(endDate) ||
-          currentDate.isAtSameMomentAs(endDate)) {
+      // 2000 is a leap year, so the loop covers all 366 possible days.
+      for (
+        var date = DateTime(2000);
+        date.year == 2000;
+        date = DateTime(date.year, date.month, date.day + 1)
+      ) {
         final times = await _jamaatService.getJamaatTimes(
           city: _selectedCity,
-          date: currentDate,
+          date: date,
         );
 
         if (times != null) {
           csvData.add([
-            _formatDate(currentDate),
+            _formatDay(date),
             times['fajr'] ?? '',
             times['dhuhr'] ?? '',
             times['asr'] ?? '',
@@ -424,15 +311,13 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
             times['isha'] ?? '',
           ]);
         }
-
-        currentDate = currentDate.add(const Duration(days: 1));
       }
 
       // Save file (implementation depends on platform)
       // For now, just show success message
       setState(() {
         _message =
-            '${context.tr(bn: 'CSV ডেটা প্রস্তুত', en: 'CSV data prepared')} $_selectedCity ($_selectedYear). '
+            '${context.tr(bn: 'CSV ডেটা প্রস্তুত', en: 'CSV data prepared')} $_selectedCity. '
             '${context.tr(bn: 'মোট ডেটা:', en: 'Data:')} ${csvData.length - 1} ${context.tr(bn: 'দিন', en: 'days')}';
         _isSuccess = true;
       });
@@ -449,265 +334,7 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
     }
   }
 
-  Future<void> _generateYearlyTimes() async {
-    setState(() {
-      _isLoading = true;
-      _message = null;
-    });
-
-    try {
-      int generatedCount = 0;
-      DateTime currentDate = DateTime(_selectedYear, 1, 1);
-      final endDate = DateTime(_selectedYear, 12, 31);
-
-      while (currentDate.isBefore(endDate) ||
-          currentDate.isAtSameMomentAs(endDate)) {
-        // Check if data already exists
-        if (!_overwriteExisting) {
-          final existingTimes = await _jamaatService.getJamaatTimes(
-            city: _selectedCity,
-            date: currentDate,
-          );
-          if (existingTimes != null) {
-            currentDate = currentDate.add(const Duration(days: 1));
-            continue;
-          }
-        }
-
-        // Generate default times (you can customize these)
-        final defaultTimes = {
-          'fajr': '05:15',
-          'dhuhr': '12:15',
-          'asr': '15:45',
-          'maghrib': '18:15',
-          'isha': '19:45',
-        };
-
-        await _jamaatService.saveJamaatTimes(
-          city: _selectedCity,
-          date: currentDate,
-          times: defaultTimes,
-        );
-        generatedCount++;
-        currentDate = currentDate.add(const Duration(days: 1));
-      }
-
-      setState(() {
-        _message =
-            '${context.tr(bn: 'জামাতের সময় তৈরি হয়েছে', en: 'Generated')} $generatedCount '
-            '${context.tr(bn: 'দিনের জন্য', en: 'days of jamaat times for')} $_selectedCity ($_selectedYear)';
-        _isSuccess = true;
-      });
-    } catch (e) {
-      setState(() {
-        _message = context.tr(
-          bn: 'বার্ষিক সময় তৈরি করতে সমস্যা: $e',
-          en: 'Error generating yearly times: $e',
-        );
-        _isSuccess = false;
-      });
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _generateSavarCanttTimes() async {
-    setState(() {
-      _isLoading = true;
-      _message = null;
-    });
-
-    try {
-      int generatedCount = 0;
-      DateTime currentDate = DateTime(_selectedYear, 1, 1);
-      final endDate = DateTime(_selectedYear, 12, 31);
-
-      while (currentDate.isBefore(endDate) ||
-          currentDate.isAtSameMomentAs(endDate)) {
-        // Check if data already exists
-        if (!_overwriteExisting) {
-          final existingTimes = await _jamaatService.getJamaatTimes(
-            city: _selectedCity,
-            date: currentDate,
-          );
-          if (existingTimes != null) {
-            currentDate = currentDate.add(const Duration(days: 1));
-            continue;
-          }
-        }
-
-        // Get times based on date ranges for Savar Cantt
-        final times = _getSavarCanttTimes(currentDate);
-
-        await _jamaatService.saveJamaatTimes(
-          city: _selectedCity,
-          date: currentDate,
-          times: times,
-        );
-        generatedCount++;
-        currentDate = currentDate.add(const Duration(days: 1));
-      }
-
-      setState(() {
-        _message =
-            '${context.tr(bn: 'সাভার ক্যান্টনমেন্টের জামাতের সময় তৈরি হয়েছে', en: 'Generated Savar Cantt jamaat times')} '
-            '$generatedCount ${context.tr(bn: 'দিনের জন্য', en: 'days for')} $_selectedYear';
-        _isSuccess = true;
-      });
-    } catch (e) {
-      setState(() {
-        _message = context.tr(
-          bn: 'সাভার ক্যান্টনমেন্ট সময় তৈরি করতে সমস্যা: $e',
-          en: 'Error generating Savar Cantt times: $e',
-        );
-        _isSuccess = false;
-      });
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  Map<String, String> _getSavarCanttTimes(DateTime date) {
-    final month = date.month;
-    final day = date.day;
-
-    // Fajr times
-    String fajrTime = '05:50'; // Default
-    if (month == 1) {
-      fajrTime = '05:50';
-    } else if (month == 2) {
-      fajrTime = '05:50';
-    } else if (month == 3) {
-      if (day <= 15) {
-        fajrTime = '05:35';
-      } else {
-        fajrTime = '05:20';
-      }
-    } else if (month == 4) {
-      if (day <= 15) {
-        fajrTime = '05:00';
-      } else {
-        fajrTime = '04:45';
-      }
-    } else if (month == 5) {
-      fajrTime = '04:35';
-    } else if (month == 6) {
-      fajrTime = '04:35';
-    } else if (month == 8) {
-      fajrTime = '04:50';
-    } else if (month == 9) {
-      fajrTime = '05:05';
-    } else if (month == 10) {
-      fajrTime = '05:15';
-    } else if (month == 11) {
-      fajrTime = '05:35';
-    } else if (month == 12) {
-      fajrTime = '05:50';
-    }
-
-    // Dhuhr time (same all year)
-    const dhuhrTime = '13:15';
-
-    // Asr times
-    String asrTime = '16:25'; // Default
-    if (month == 1) {
-      asrTime = '16:25';
-    } else if (month == 2) {
-      asrTime = '16:40';
-    } else if (month == 3 || month == 4) {
-      asrTime = '16:50';
-    } else if (month == 5 || (month == 6 && day <= 22)) {
-      asrTime = '17:00';
-    } else if ((month == 6 && day >= 23) || month == 7 || month == 8) {
-      asrTime = '17:15';
-    } else if (month == 9) {
-      asrTime = '16:45';
-    } else if (month == 10) {
-      if (day <= 15) {
-        asrTime = '16:25';
-      } else {
-        asrTime = '16:15';
-      }
-    } else if (month == 11 || month == 12) {
-      asrTime = '16:05';
-    }
-
-    // Maghrib times (approximate based on sunset + 3 minutes)
-    String maghribTime = '18:15'; // Default
-    if (month == 1) {
-      maghribTime = '18:15';
-    } else if (month == 2) {
-      maghribTime = '18:30';
-    } else if (month == 3) {
-      if (day <= 15) {
-        maghribTime = '18:45';
-      } else {
-        maghribTime = '19:00';
-      }
-    } else if (month == 4) {
-      if (day <= 15) {
-        maghribTime = '19:15';
-      } else {
-        maghribTime = '19:30';
-      }
-    } else if (month == 5) {
-      maghribTime = '19:45';
-    } else if (month == 6) {
-      maghribTime = '20:00';
-    } else if (month == 7) {
-      maghribTime = '19:45';
-    } else if (month == 8) {
-      maghribTime = '19:15';
-    } else if (month == 9) {
-      if (day <= 15) {
-        maghribTime = '18:45';
-      } else {
-        maghribTime = '18:30';
-      }
-    } else if (month == 10) {
-      if (day <= 15) {
-        maghribTime = '18:15';
-      } else {
-        maghribTime = '18:00';
-      }
-    } else if (month == 11) {
-      maghribTime = '17:45';
-    } else if (month == 12) {
-      maghribTime = '17:30';
-    }
-
-    // Isha times
-    String ishaTime = '19:45'; // Default
-    if ((month == 1) || (month == 2) || (month == 3 && day <= 15)) {
-      ishaTime = '19:45';
-    } else if ((month == 3 && day >= 16) || (month == 4 && day <= 15)) {
-      ishaTime = '20:00';
-    } else if ((month == 4 && day >= 16) ||
-        month == 5 ||
-        month == 6 ||
-        month == 7 ||
-        (month == 8 && day <= 15)) {
-      ishaTime = '20:35';
-    } else if ((month == 8 && day >= 16) || (month == 9 && day <= 15)) {
-      ishaTime = '20:15';
-    } else if ((month == 9 && day >= 16) || (month == 10 && day <= 15)) {
-      ishaTime = '19:35';
-    } else if ((month == 10 && day >= 16) || month == 11 || month == 12) {
-      ishaTime = '19:15';
-    }
-
-    return {
-      'fajr': fajrTime,
-      'dhuhr': dhuhrTime,
-      'asr': asrTime,
-      'maghrib': maghribTime,
-      'isha': ishaTime,
-    };
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-  }
+  String _formatDay(DateTime date) => DateFormat('d-MMM', 'en').format(date);
 
   /// Compute Maghrib jamaat string for the selected city/date, using the
   /// same LocationConfig-driven pipeline as the home screen.
@@ -728,67 +355,6 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
       selectedCity: _selectedCity,
     );
     return result == '-' ? '' : result;
-  }
-
-  /// Calculate Maghrib time from sunset time (3 minutes after sunset)
-  String _calculateMaghribFromSunset(String sunsetTime) {
-    try {
-      final sunset = DateTime.parse('2000-01-01 $sunsetTime:00');
-      final maghrib = sunset.add(const Duration(minutes: 3));
-      return '${maghrib.hour.toString().padLeft(2, '0')}:${maghrib.minute.toString().padLeft(2, '0')}';
-    } catch (e) {
-      return sunsetTime; // Return original time if parsing fails
-    }
-  }
-
-  /// Parse date from various formats
-  DateTime? _parseDate(String dateString) {
-    try {
-      // Try ISO format first (YYYY-MM-DD)
-      final result = DateTime.parse(dateString);
-      return result;
-    } catch (e) {
-      // Try DD-MM-YYYY format (13-01-2025)
-      if (dateString.contains('-') && dateString.split('-').length == 3) {
-        final parts = dateString.split('-');
-        if (parts.length == 3) {
-          final day = int.tryParse(parts[0]);
-          final month = int.tryParse(parts[1]);
-          final year = int.tryParse(parts[2]);
-          if (day != null && month != null && year != null) {
-            return DateTime(year, month, day);
-          }
-        }
-      }
-
-      // Try DD/MM/YYYY format (8/1/2025)
-      if (dateString.contains('/') && dateString.split('/').length == 3) {
-        final parts = dateString.split('/');
-        if (parts.length == 3) {
-          final day = int.tryParse(parts[0]);
-          final month = int.tryParse(parts[1]);
-          final year = int.tryParse(parts[2]);
-          if (day != null && month != null && year != null) {
-            return DateTime(year, month, day);
-          }
-        }
-      }
-
-      // Try MM/DD/YYYY format (1/8/2025)
-      if (dateString.contains('/') && dateString.split('/').length == 3) {
-        final parts = dateString.split('/');
-        if (parts.length == 3) {
-          final month = int.tryParse(parts[0]);
-          final day = int.tryParse(parts[1]);
-          final year = int.tryParse(parts[2]);
-          if (month != null && day != null && year != null && month <= 12) {
-            return DateTime(year, month, day);
-          }
-        }
-      }
-
-      return null;
-    }
   }
 
   @override
@@ -895,8 +461,8 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
         final date = await showDatePicker(
           context: context,
           initialDate: _selectedDate,
-          firstDate: DateTime(2020),
-          lastDate: DateTime(2030),
+          firstDate: DateTime(_selectedDate.year),
+          lastDate: DateTime(_selectedDate.year, 12, 31),
         );
         if (date != null) {
           setState(() => _selectedDate = date);
@@ -910,11 +476,11 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
       },
       child: InputDecorator(
         decoration: InputDecoration(
-          labelText: context.tr(bn: 'তারিখ', en: 'Date'),
+          labelText: context.tr(bn: 'তারিখ (প্রতি বছর)', en: 'Date (every year)'),
           border: const OutlineInputBorder(),
         ),
         child: Text(
-          _formatDate(_selectedDate),
+          _formatDay(_selectedDate),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -1079,17 +645,13 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
     required IconData icon,
     required String label,
     required Color backgroundColor,
-    double verticalPadding = 12,
   }) {
     return ElevatedButton(
       onPressed: onPressed,
       style: ElevatedButton.styleFrom(
         backgroundColor: backgroundColor,
         foregroundColor: Colors.white,
-        padding: EdgeInsets.symmetric(
-          vertical: verticalPadding,
-          horizontal: 12,
-        ),
+        padding: const EdgeInsets.all(12),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1253,35 +815,14 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
   Widget _buildBulkDataEntryTab() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 620;
         final isCompact = constraints.maxWidth < 430;
         final outerPadding = constraints.maxWidth < 430 ? 12.0 : 24.0;
         final cardPadding = isCompact ? 12.0 : 16.0;
-        final fieldSpacing = isCompact ? 12.0 : 16.0;
 
         final cityDropdown = _buildCityDropdown(
           onChanged: (value) {
             if (value != null) {
               setState(() => _selectedCity = value);
-            }
-          },
-        );
-
-        final yearDropdown = DropdownButtonFormField<int>(
-          // ignore: deprecated_member_use
-          value: _selectedYear,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: context.tr(bn: 'বছর', en: 'Year'),
-            border: const OutlineInputBorder(),
-          ),
-          items: List.generate(10, (index) {
-            final year = DateTime.now().year + index;
-            return DropdownMenuItem(value: year, child: Text(year.toString()));
-          }),
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => _selectedYear = value);
             }
           },
         );
@@ -1310,35 +851,7 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
                             ),
                             const SizedBox(height: 16),
 
-                            // City and Year Selection
-                            if (isNarrow) ...[
-                              cityDropdown,
-                              SizedBox(height: fieldSpacing),
-                              yearDropdown,
-                            ] else ...[
-                              Row(
-                                children: [
-                                  Expanded(child: cityDropdown),
-                                  SizedBox(width: fieldSpacing),
-                                  Expanded(child: yearDropdown),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 16),
-
-                            // Overwrite Option
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                context.tr(bn: 'আগের ডেটা ওভাররাইট করুন', en: 'Overwrite Existing'),
-                              ),
-                              value: _overwriteExisting,
-                              onChanged: (value) {
-                                setState(
-                                  () => _overwriteExisting = value ?? false,
-                                );
-                              },
-                            ),
+                            cityDropdown,
                             const SizedBox(height: 16),
 
                             // Bulk Operation Buttons
@@ -1378,38 +891,9 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
                                         backgroundColor: Colors.purple,
                                       ),
                                     ),
-                                    SizedBox(
-                                      width: buttonWidth,
-                                      child: _buildBulkActionButton(
-                                        onPressed: _isLoading
-                                            ? null
-                                            : _generateYearlyTimes,
-                                        icon: Icons.auto_fix_high,
-                                        label: context.tr(bn: 'বছরের ডেটা তৈরি', en: 'Generate Year'),
-                                        backgroundColor: Colors.orange,
-                                      ),
-                                    ),
                                   ],
                                 );
                               },
-                            ),
-                            const SizedBox(height: 16),
-
-                            // Savar Cantt Specific Button
-                            SizedBox(
-                              width: double.infinity,
-                              child: _buildBulkActionButton(
-                                onPressed: _isLoading
-                                    ? null
-                                    : _generateSavarCanttTimes,
-                                icon: Icons.mosque,
-                                label: context.tr(
-                                  bn: 'সাভার ক্যান্টনমেন্ট সময় তৈরি',
-                                  en: 'Generate Savar Cantt Times',
-                                ),
-                                backgroundColor: Colors.green,
-                                verticalPadding: isCompact ? 12 : 16,
-                              ),
                             ),
                             const SizedBox(height: 16),
 

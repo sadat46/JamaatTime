@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jamaat_time/services/local_jamaat_service.dart';
+import 'package:jamaat_time/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _sampleCsv = '''Date,Fajr,Dhuhr,Asr,Isha
@@ -11,8 +14,11 @@ const _sampleCsv = '''Date,Fajr,Dhuhr,Asr,Isha
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // SettingsService holds on to its first preferences instance, so resetting
+    // the mock alone leaks overrides from one test into the next.
+    await SettingsService().setLocalJamaatOverridesRaw(null);
   });
 
   LocalJamaatService buildService(String csv) {
@@ -49,8 +55,39 @@ void main() {
 
     test('returns null for dates not in the CSV', () async {
       final service = buildService(_sampleCsv);
-      final times = await service.getCsvDefaultForDate(DateTime(2099, 1, 1));
+      final times = await service.getCsvDefaultForDate(DateTime(2099, 1, 2));
       expect(times, isNull);
+    });
+
+    test('a CSV day applies in every year', () async {
+      final service = buildService(_sampleCsv);
+      for (final year in [2026, 2027, 2099]) {
+        final times = await service.getCsvDefaultForDate(DateTime(year, 1, 13));
+        expect(times?.isha, '19:45', reason: 'year $year');
+      }
+    });
+
+    test('accepts dates without a year', () async {
+      final service = buildService(
+        'Date,Fajr,Dhuhr,Asr,Isha\n15-Jan,5:50,13:15,16:25,19:45\n',
+      );
+      final times = await service.getCsvDefaultForDate(DateTime(2027, 1, 15));
+      expect(times?.fajr, '05:50');
+    });
+
+    test('the bundled timetable covers every day of a leap year', () async {
+      final service = LocalJamaatService();
+      for (
+        var date = DateTime(2028);
+        date.year == 2028;
+        date = DateTime(date.year, date.month, date.day + 1)
+      ) {
+        expect(
+          await service.getEffectiveTimesForDate(date),
+          isNotNull,
+          reason: '$date',
+        );
+      }
     });
   });
 
@@ -112,6 +149,73 @@ void main() {
       final times =
           await service.getEffectiveTimesForDate(DateTime(2099, 6, 15));
       expect(times!.fajr, '04:30');
+    });
+  });
+
+  group('Every-year overrides', () {
+    LocalJamaatTimes withFajr(String fajr) => LocalJamaatTimes(
+      fajr: fajr,
+      dhuhr: '13:30',
+      asr: '17:00',
+      isha: '20:00',
+    );
+
+    Future<void> storeOverrides(Map<String, String> fajrByKey) {
+      return SettingsService().setLocalJamaatOverridesRaw(
+        jsonEncode({
+          for (final entry in fajrByKey.entries)
+            entry.key: withFajr(entry.value).toJson(),
+        }),
+      );
+    }
+
+    test('an override applies in later years', () async {
+      final service = buildService(_sampleCsv);
+      await service.setOverrideForDate(DateTime(2026, 1, 1), withFajr('06:00'));
+      final times =
+          await service.getEffectiveTimesForDate(DateTime(2027, 1, 1));
+      expect(times!.fajr, '06:00');
+    });
+
+    test('old dated overrides still load and the newest year wins', () async {
+      await storeOverrides({'2027-01-01': '06:27', '2026-01-01': '06:26'});
+      final service = buildService(_sampleCsv);
+      final times =
+          await service.getEffectiveTimesForDate(DateTime(2028, 1, 1));
+      expect(times!.fajr, '06:27');
+    });
+
+    test('a yearless override beats an old dated one', () async {
+      await storeOverrides({'01-01': '06:00', '2027-01-01': '06:27'});
+      final service = buildService(_sampleCsv);
+      final times =
+          await service.getEffectiveTimesForDate(DateTime(2028, 1, 1));
+      expect(times!.fajr, '06:00');
+    });
+
+    test('clearing removes old dated overrides for that day', () async {
+      await storeOverrides({'2027-01-01': '06:27', '2026-01-01': '06:26'});
+      final service = buildService(_sampleCsv);
+      await service.clearOverrideForDate(DateTime(2028, 1, 1));
+      final times =
+          await service.getEffectiveTimesForDate(DateTime(2026, 1, 1));
+      expect(times!.fajr, '05:50');
+    });
+
+    test('29 February follows the 28th, including its override', () async {
+      final service = buildService(
+        'Date,Fajr,Dhuhr,Asr,Isha\n28-02,5:40,13:15,16:40,19:45\n',
+      );
+      final leapDay = DateTime(2028, 2, 29);
+      expect(
+        (await service.getEffectiveTimesForDate(leapDay))!.fajr,
+        '05:40',
+      );
+      await service.setOverrideForDate(DateTime(2028, 2, 28), withFajr('05:30'));
+      expect(
+        (await service.getEffectiveTimesForDate(leapDay))!.fajr,
+        '05:30',
+      );
     });
   });
 
