@@ -129,9 +129,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
 
       final current = _currentVersion ?? '0.0.0';
-      final comparison = _compareVersions(current, latestTag);
+      final isNewer = AppVersion.isNewer(
+        tag: latestTag,
+        version: current,
+        buildNumber: _buildNumber ?? '',
+      );
 
-      if (comparison >= 0) {
+      if (!isNewer) {
         _showUpdateSnackBar('You are using the latest version');
         return;
       }
@@ -225,41 +229,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  int _compareVersions(String current, String latest) {
-    List<int> parse(String value) {
-      var cleaned = value.trim();
-      if (cleaned.toLowerCase().startsWith('v')) {
-        cleaned = cleaned.substring(1);
-      }
-      cleaned = cleaned.split('+').first;
-      cleaned = cleaned.split('-').first;
-
-      final segments = cleaned.split('.');
-      if (segments.isEmpty) {
-        return [0];
-      }
-
-      return segments.map((segment) {
-        final match = RegExp(r'\d+').firstMatch(segment);
-        return match != null ? int.parse(match.group(0)!) : 0;
-      }).toList();
-    }
-
-    final currentParts = parse(current);
-    final latestParts = parse(latest);
-    final maxLength = max(currentParts.length, latestParts.length);
-
-    for (var i = 0; i < maxLength; i++) {
-      final currentValue = i < currentParts.length ? currentParts[i] : 0;
-      final latestValue = i < latestParts.length ? latestParts[i] : 0;
-      if (currentValue != latestValue) {
-        return currentValue.compareTo(latestValue);
-      }
-    }
-
-    return 0;
   }
 
   String _roleLabel() {

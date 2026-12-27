@@ -42,7 +42,11 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   _GpsStatus _gpsStatus = _GpsStatus.idle;
   String? _gpsLabel;
-  String? _selectedMosque;
+  String? _selectedMosque = AppConstants.defaultCantt;
+
+  /// False while [_selectedMosque] is only the preselected default, which is
+  /// not stored until the user finishes setup.
+  bool _mosqueSaved = false;
   bool _submitting = false;
 
   // Android 14+ leaves exact alarms off on a fresh install. The step stays
@@ -57,6 +61,26 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkExactAlarms(initial: true);
+    _restoreSavedMosque();
+  }
+
+  Future<void> _restoreSavedMosque() async {
+    final saved = await _settingsService.getJamaatLocation();
+    if (!mounted || _mosqueSaved) return;
+    final value = switch (saved.source) {
+      JamaatSource.local => _localMosqueValue,
+      JamaatSource.serverMosque => saved.city,
+      JamaatSource.none => null,
+    };
+    final selectable =
+        value == _localMosqueValue ||
+        AppConstants.bangladeshCities.contains(value) ||
+        AppConstants.saudiCities.contains(value);
+    if (!selectable) return;
+    setState(() {
+      _selectedMosque = value;
+      _mosqueSaved = true;
+    });
   }
 
   @override
@@ -177,6 +201,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   Future<void> _onMosqueChanged(String? value) async {
     if (value == null) return;
+    _mosqueSaved = true;
     if (value == _localMosqueValue) {
       setState(() {
         _selectedMosque = _localMosqueValue;
@@ -203,6 +228,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     setState(() {
       _submitting = true;
     });
+    if (!_mosqueSaved) await _onMosqueChanged(_selectedMosque);
     await _settingsService.setSetupComplete(true);
     if (!mounted) return;
     widget.onCompleted();

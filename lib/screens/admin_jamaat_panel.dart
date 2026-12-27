@@ -54,7 +54,7 @@ class _AdminJamaatPanelState extends State<AdminJamaatPanel>
   TabController? _tabController;
 
   // Manual Entry Variables
-  String _selectedCity = AppConstants.canttNames.first;
+  String _selectedCity = AppConstants.defaultCantt;
   DateTime _selectedDate = DateTime.now();
   bool _isLoading = false;
   String? _message;

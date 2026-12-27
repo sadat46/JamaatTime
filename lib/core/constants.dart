@@ -83,6 +83,9 @@ class AppConstants {
     'Sylhet Cantt',
   ];
 
+  /// Preselected mosque for new users and the admin panel.
+  static const String defaultCantt = 'Dhaka Cantt';
+
   // Saudi Arabia city list
   static const List<String> saudiCities = [
     'Makkah',
