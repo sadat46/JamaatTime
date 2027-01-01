@@ -17,8 +17,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -51,6 +53,10 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             "es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
         private const val BOUNDARY_URI = "homewidget://boundary"
 
+        // Variants differ by height only, so any width narrower than every real
+        // widget works as the shared size-map width.
+        private const val SIZE_MAP_WIDTH_DP = 100f
+        private const val HORIZONTAL_PADDING_DP = 12f
     }
 
     override fun onUpdate(
@@ -97,93 +103,18 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val rowLabels = WidgetState.rowLabels(now, raw)
             val rowTimes = WidgetState.rowTimes(now, raw)
 
+            val glowBand = renderGlowBand(now, raw)
+            val viewsByVariant = WidgetLayoutVariant.entries.associateWith { variant ->
+                buildViews(
+                    context, variant, now, state, rowLabels, rowTimes,
+                    islamicDate, location, glowBand,
+                )
+            }
             for (id in appWidgetIds) {
-                val views = RemoteViews(context.packageName, R.layout.prayer_widget)
-                views.setTextViewText(R.id.prayer_name, state.prayerName)
-                views.setTextViewText(R.id.prayer_time, state.prayerTimeLabel)
-                views.setTextViewText(R.id.remaining_label, state.remainingLabel)
-                views.setTextViewText(R.id.jamaat_label, state.jamaatLabel)
-
-                if (state.countdownEpoch > now) {
-                    val base = SystemClock.elapsedRealtime() + (state.countdownEpoch - now)
-                    views.setChronometerCountDown(R.id.remaining_time, true)
-                    views.setChronometer(R.id.remaining_time, base, null, true)
-                } else {
-                    views.setChronometer(R.id.remaining_time, 0L, null, false)
-                    views.setTextViewText(R.id.remaining_time, "-")
-                }
-
-                if (state.jamaatCountdownEpoch > now) {
-                    views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
-                    views.setViewVisibility(R.id.jamaat_time, View.VISIBLE)
-                    val base = SystemClock.elapsedRealtime() +
-                        (state.jamaatCountdownEpoch - now)
-                    views.setChronometerCountDown(R.id.jamaat_time, true)
-                    views.setChronometer(R.id.jamaat_time, base, null, true)
-                } else if (state.jamaatTextUsesTimeStyle) {
-                    views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
-                    views.setViewVisibility(R.id.jamaat_time, View.VISIBLE)
-                    views.setChronometer(R.id.jamaat_time, 0L, null, false)
-                    val text = if (state.jamaatValueText.isNotEmpty()) {
-                        state.jamaatValueText
-                    } else {
-                        state.jamaatLabel
-                    }
-                    views.setTextViewText(R.id.jamaat_time, text)
-                } else {
-                    views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
-                    views.setViewVisibility(R.id.jamaat_time, View.GONE)
-                    views.setChronometer(R.id.jamaat_time, 0L, null, false)
-                    views.setTextViewText(R.id.jamaat_time, "-")
-                }
-
-                views.setTextViewText(R.id.row_label_1, rowLabels[0])
-                views.setTextViewText(R.id.row_time_1, rowTimes[0])
-                views.setTextViewText(R.id.row_label_2, rowLabels[1])
-                views.setTextViewText(R.id.row_time_2, rowTimes[1])
-                views.setTextViewText(R.id.row_label_3, rowLabels[2])
-                views.setTextViewText(R.id.row_time_3, rowTimes[2])
-                views.setTextViewText(R.id.row_label_4, rowLabels[3])
-                views.setTextViewText(R.id.row_time_4, rowTimes[3])
-                views.setTextViewText(R.id.islamic_date, islamicDate)
-                views.setTextViewText(R.id.location, location)
-
-                // Apply capped widget-only text sizing so the system font scale
-                // can never grow widget text past the layout's headroom. See
-                // setTextSizeCapped() for the formula.
-                views.setTextSizeCapped(context, R.id.prayer_name, 24f)
-                views.setTextSizeCapped(context, R.id.prayer_time, 16f)
-                views.setTextSizeCapped(context, R.id.remaining_label, 13f)
-                views.setTextSizeCapped(context, R.id.remaining_time, 26f)
-                views.setTextSizeCapped(context, R.id.jamaat_label, 12f)
-                views.setTextSizeCapped(context, R.id.jamaat_time, 22f)
-                views.setTextSizeCapped(context, R.id.row_label_1, 13f)
-                views.setTextSizeCapped(context, R.id.row_time_1, 14f)
-                views.setTextSizeCapped(context, R.id.row_label_2, 13f)
-                views.setTextSizeCapped(context, R.id.row_time_2, 14f)
-                views.setTextSizeCapped(context, R.id.row_label_3, 13f)
-                views.setTextSizeCapped(context, R.id.row_time_3, 14f)
-                views.setTextSizeCapped(context, R.id.row_label_4, 13f)
-                views.setTextSizeCapped(context, R.id.row_time_4, 14f)
-                views.setTextSizeCapped(context, R.id.islamic_date, 13f)
-                views.setTextSizeCapped(context, R.id.location, 13f)
-
-                // Ambient glow band: snaps to the slot of the currently-active period.
-                renderGlowBand(views, now, raw)
-
-                val launchIntent = context.packageManager
-                    .getLaunchIntentForPackage(context.packageName)
-                if (launchIntent != null) {
-                    val pi = PendingIntent.getActivity(
-                        context,
-                        0,
-                        launchIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                    views.setOnClickPendingIntent(R.id.widget_root, pi)
-                }
-
-                appWidgetManager.updateAppWidget(id, views)
+                appWidgetManager.updateAppWidget(
+                    id,
+                    sizedViews(context, appWidgetManager, id, viewsByVariant),
+                )
             }
 
             val nextMidnight = WidgetState.nextLocalMidnightEpoch(now)
@@ -207,6 +138,180 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             )
         } catch (t: Throwable) {
             Log.e(TAG, "Error updating widget", t)
+        }
+    }
+
+    private fun buildViews(
+        context: Context,
+        variant: WidgetLayoutVariant,
+        now: Long,
+        state: RenderState,
+        rowLabels: List<String>,
+        rowTimes: List<String>,
+        islamicDate: String,
+        location: String,
+        glowBand: Bitmap,
+    ): RemoteViews {
+        val layout = when (variant) {
+            WidgetLayoutVariant.FULL -> R.layout.prayer_widget
+            WidgetLayoutVariant.COMPACT, WidgetLayoutVariant.TIGHT ->
+                R.layout.prayer_widget_compact
+        }
+        val views = RemoteViews(context.packageName, layout)
+        views.setTextViewText(R.id.prayer_name, state.prayerName)
+        views.setTextViewText(R.id.prayer_time, state.prayerTimeLabel)
+        views.setTextViewText(R.id.remaining_label, state.remainingLabel)
+        views.setTextViewText(R.id.jamaat_label, state.jamaatLabel)
+
+        if (state.countdownEpoch > now) {
+            val base = SystemClock.elapsedRealtime() + (state.countdownEpoch - now)
+            views.setChronometerCountDown(R.id.remaining_time, true)
+            views.setChronometer(R.id.remaining_time, base, null, true)
+        } else {
+            views.setChronometer(R.id.remaining_time, 0L, null, false)
+            views.setTextViewText(R.id.remaining_time, "-")
+        }
+
+        if (state.jamaatCountdownEpoch > now) {
+            views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
+            views.setViewVisibility(R.id.jamaat_time, View.VISIBLE)
+            val base = SystemClock.elapsedRealtime() +
+                (state.jamaatCountdownEpoch - now)
+            views.setChronometerCountDown(R.id.jamaat_time, true)
+            views.setChronometer(R.id.jamaat_time, base, null, true)
+        } else if (state.jamaatTextUsesTimeStyle) {
+            views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
+            views.setViewVisibility(R.id.jamaat_time, View.VISIBLE)
+            views.setChronometer(R.id.jamaat_time, 0L, null, false)
+            val text = if (state.jamaatValueText.isNotEmpty()) {
+                state.jamaatValueText
+            } else {
+                state.jamaatLabel
+            }
+            views.setTextViewText(R.id.jamaat_time, text)
+        } else {
+            views.setViewVisibility(R.id.jamaat_label, View.VISIBLE)
+            views.setViewVisibility(R.id.jamaat_time, View.GONE)
+            views.setChronometer(R.id.jamaat_time, 0L, null, false)
+            views.setTextViewText(R.id.jamaat_time, "-")
+        }
+
+        views.setTextViewText(R.id.row_label_1, rowLabels[0])
+        views.setTextViewText(R.id.row_time_1, rowTimes[0])
+        views.setTextViewText(R.id.row_label_2, rowLabels[1])
+        views.setTextViewText(R.id.row_time_2, rowTimes[1])
+        views.setTextViewText(R.id.row_label_3, rowLabels[2])
+        views.setTextViewText(R.id.row_time_3, rowTimes[2])
+        views.setTextViewText(R.id.row_label_4, rowLabels[3])
+        views.setTextViewText(R.id.row_time_4, rowTimes[3])
+        views.setTextViewText(R.id.islamic_date, islamicDate)
+        views.setTextViewText(R.id.location, location)
+
+        // Apply capped widget-only text sizing so the system font scale
+        // can never grow widget text past the layout's headroom.
+        val fontScale = variant.effectiveFontScale(context.resources.configuration.fontScale)
+        val pxPerSp = context.resources.displayMetrics.density * fontScale
+        fun size(baseSp: Float, vararg viewIds: Int) {
+            // PX bypasses the launcher's automatic sp scaling, making Kotlin
+            // the single source of truth.
+            for (viewId in viewIds) {
+                views.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_PX, baseSp * pxPerSp)
+            }
+        }
+        val sizes = variant.sizes
+        size(sizes.prayerName, R.id.prayer_name)
+        size(sizes.prayerTime, R.id.prayer_time)
+        size(sizes.remainingLabel, R.id.remaining_label)
+        size(sizes.remainingTime, R.id.remaining_time)
+        size(sizes.jamaatLabel, R.id.jamaat_label)
+        size(sizes.jamaatTime, R.id.jamaat_time)
+        size(
+            sizes.rowLabel,
+            R.id.row_label_1, R.id.row_label_2, R.id.row_label_3, R.id.row_label_4,
+        )
+        size(
+            sizes.rowTime,
+            R.id.row_time_1, R.id.row_time_2, R.id.row_time_3, R.id.row_time_4,
+        )
+        size(sizes.footer, R.id.islamic_date, R.id.location)
+
+        val density = context.resources.displayMetrics.density
+        val sidePadding = (HORIZONTAL_PADDING_DP * density).toInt()
+        val verticalPadding = (variant.verticalPaddingDp * density).toInt()
+        views.setViewPadding(
+            R.id.widget_root, sidePadding, verticalPadding, sidePadding, verticalPadding,
+        )
+
+        if (variant.showsGlow) {
+            views.setImageViewBitmap(R.id.glow_band, glowBand)
+        } else {
+            views.setViewVisibility(R.id.glow_band, View.GONE)
+        }
+        if (!variant.showsLocation) {
+            views.setViewVisibility(R.id.location_row, View.GONE)
+        }
+
+        val launchIntent = context.packageManager
+            .getLaunchIntentForPackage(context.packageName)
+        if (launchIntent != null) {
+            val pi = PendingIntent.getActivity(
+                context,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, pi)
+        }
+        return views
+    }
+
+    /**
+     * Android 12+ hosts pick from the size map using the widget's real laid-out
+     * size, so nothing depends on what the launcher reports in the options. Older
+     * hosts get the variant for the reported size: MAX_HEIGHT is the portrait
+     * height and MIN_HEIGHT the landscape one.
+     */
+    private fun sizedViews(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        viewsByVariant: Map<WidgetLayoutVariant, RemoteViews>,
+    ): RemoteViews {
+        val fontScale = context.resources.configuration.fontScale
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return RemoteViews(
+                viewsByVariant.entries.associate { (variant, views) ->
+                    SizeF(SIZE_MAP_WIDTH_DP, variant.neededHeightDp(fontScale)) to views
+                }
+            )
+        }
+        val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+        fun viewsFor(heightOption: String): RemoteViews = viewsByVariant.getValue(
+            WidgetLayoutVariant.forHeight(options.getInt(heightOption), fontScale)
+        )
+        return RemoteViews(
+            viewsFor(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+            viewsFor(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+        )
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        Log.i(
+            TAG,
+            "resized id=$appWidgetId " +
+                "minW=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)} " +
+                "maxW=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)} " +
+                "minH=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)} " +
+                "maxH=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)}"
+        )
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
         }
     }
 
@@ -337,7 +442,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     private fun triggerDartRefresh(ctx: Context) = BackgroundWork.triggerDartRefresh(ctx)
 
     /**
-     * Renders the ambient glow band into [R.id.glow_band]. The band aligns
+     * Renders the bitmap for [R.id.glow_band]. The band aligns
      * horizontally with the four bottom-row slots (Fajr, Dhuhr, Asr, Maghrib,
      * Isha minus the currentMain), and the glow snaps to a position that
      * reflects where the currently-active period sits *between* them in time:
@@ -350,7 +455,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
      *   bracket the current period's epoch (e.g. Dhuhr-current → between
      *   Fajr and Asr slots).
      */
-    private fun renderGlowBand(views: RemoteViews, now: Long, raw: RawSchedule) {
+    private fun renderGlowBand(now: Long, raw: RawSchedule): Bitmap {
         val mainOrder = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
         val periodOrder = listOf("Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha")
 
@@ -445,7 +550,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         )
         canvas.drawRect(streakRect, streakPaint)
 
-        views.setImageViewBitmap(R.id.glow_band, bitmap)
+        return bitmap
     }
 
     private fun accentWithAlpha(argb: Int, alpha: Float): Int {
@@ -472,22 +577,4 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     private fun logd(message: String) {
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, message)
     }
-}
-
-// Applies a widget-only text size derived from a base sp design value, capping
-// the system font scale at maxScale so accessibility scaling can never grow
-// widget text past the layout's headroom. fontScale < 1.0 is honored (smaller
-// system fonts still shrink widget text proportionally); only the oversized
-// side is clamped. Uses COMPLEX_UNIT_PX to bypass the launcher's automatic sp
-// scaling, making Kotlin the single source of truth.
-private fun RemoteViews.setTextSizeCapped(
-    context: Context,
-    viewId: Int,
-    baseSp: Float,
-    maxScale: Float = 1.15f,
-) {
-    val effectiveScale = context.resources.configuration.fontScale.coerceAtMost(maxScale)
-    val density = context.resources.displayMetrics.density
-    val px = baseSp * density * effectiveScale
-    this.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_PX, px)
 }
