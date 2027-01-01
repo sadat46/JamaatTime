@@ -47,15 +47,8 @@ class PrayerEndReminderScheduler {
         dailyPrayerTimes: dailyPrayerTimes,
       );
 
-      final rawCandidates = <NotificationReminderCandidate>[
-        for (var day = 0; day < days.length; day++)
-          ...buildCandidatesWithIds(
-            days[day],
-            idMap: NotificationIds.prayerEndMapFor(day),
-            location: location,
-            now: now,
-          ),
-      ];
+      final plan = planPrayerEnd(days: days, now: now, location: location);
+      final rawCandidates = plan.candidates;
 
       final enabled = await _enabledPrayerKeysResolver?.call();
       final candidates = filterByEnabledPrayerKeys(rawCandidates, enabled);
@@ -76,6 +69,7 @@ class PrayerEndReminderScheduler {
           notificationType: 'prayer',
         );
       }
+      await _scheduleGateway.cancelWaiting(plan.stale);
     } catch (e) {
       developer.log(
         'Error in schedulePrayerNotifications: $e',
@@ -83,6 +77,63 @@ class PrayerEndReminderScheduler {
         error: e,
       );
     }
+  }
+
+  /// Builds every prayer-end reminder across the horizon.
+  ///
+  /// Isha ends at the next morning's Fajr, so its reminder takes the id of the
+  /// day it rings on. Under the id of the evening before, a re-arm between
+  /// midnight and Fajr overwrote the reminder still due that night.
+  ///
+  /// `stale` holds today's Isha id once that reminder is well past: builds that
+  /// used the evening's id may have left tomorrow's reminder armed there.
+  @visibleForTesting
+  static ({List<NotificationReminderCandidate> candidates, Set<int> stale})
+  planPrayerEnd({
+    required List<Map<String, DateTime?>> days,
+    required tz.TZDateTime now,
+    required tz.Location location,
+  }) {
+    final candidates = <NotificationReminderCandidate>[];
+    final stale = <int>{};
+
+    void addIsha(int day, tz.TZDateTime fajr) {
+      final id = NotificationIds.prayerEndFor(day, 'Isha');
+      if (id == null) return;
+      final notifyTime = fajr.subtract(reminderOffset);
+      if (notifyTime.isAfter(now)) {
+        candidates.add(
+          NotificationReminderCandidate(
+            prayerKey: 'Isha',
+            id: id,
+            scheduledTime: notifyTime,
+          ),
+        );
+      } else if (now.difference(notifyTime) > heldAlarmGrace) {
+        stale.add(id);
+      }
+    }
+
+    tz.TZDateTime? lastFajr;
+    for (var day = 0; day < days.length; day++) {
+      candidates.addAll(
+        buildCandidatesWithIds(
+          days[day],
+          idMap: NotificationIds.prayerEndMapFor(day),
+          location: location,
+          now: now,
+        ).where((candidate) => candidate.prayerKey != 'Isha'),
+      );
+      final fajr = days[day]['Fajr'];
+      lastFajr = fajr == null ? null : tz.TZDateTime.from(fajr, location);
+      if (lastFajr != null) addIsha(day, lastFajr);
+    }
+    // Callers that supply less than the full horizon still get the last night,
+    // estimated from that day's Fajr. Past the horizon there is no id for it.
+    if (lastFajr != null) {
+      addIsha(days.length, lastFajr.add(const Duration(days: 1)));
+    }
+    return (candidates: candidates, stale: stale);
   }
 
   static Map<String, DateTime?> calculateNotificationTimes(

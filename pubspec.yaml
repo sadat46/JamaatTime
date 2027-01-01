@@ -51,6 +51,8 @@ dependencies:
   timezone: ^0.10.1
   flutter_local_notifications: ^19.3.0
   device_info_plus: ^10.1.0
+  alarm_clock_tap:
+    path: packages/alarm_clock_tap
   package_info_plus: ^4.2.0
   file_picker: ^8.0.0+1
   csv: ^5.1.1

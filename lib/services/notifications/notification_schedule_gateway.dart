@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:alarm_clock_tap/alarm_clock_tap.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -126,6 +127,7 @@ class NotificationScheduleGateway {
           ),
           androidScheduleMode: _permissionService.androidScheduleMode,
         );
+        await _openAppOnAlarmClockTap(id, scheduledDate);
       } catch (e) {
         debugPrint(
           'JT_NOTIFY zoned_schedule_failed id=$id type=$notificationType '
@@ -182,6 +184,7 @@ class NotificationScheduleGateway {
         ),
         androidScheduleMode: _permissionService.androidScheduleMode,
       );
+      await _openAppOnAlarmClockTap(id, scheduledTime);
       debugPrint(
         'JT_NOTIFY fajr_voice scheduled id=$id '
         'at=${scheduledTime.toIso8601String()} '
@@ -192,8 +195,32 @@ class NotificationScheduleGateway {
     }
   }
 
+  /// The reminder is already armed at this point, so a failure only costs the
+  /// tap behaviour and must not surface as a scheduling error.
+  Future<void> _openAppOnAlarmClockTap(int id, DateTime at) async {
+    if (_permissionService.androidScheduleMode !=
+        AndroidScheduleMode.alarmClock) {
+      return;
+    }
+    try {
+      final updated = await openAppOnAlarmClockTap(id: id, at: at);
+      if (!updated) debugPrint('JT_NOTIFY alarm_clock_tap no alarm id=$id');
+    } catch (e) {
+      debugPrint('JT_NOTIFY alarm_clock_tap error id=$id $e');
+    }
+  }
+
   Future<void> cancel(int id) async {
     await _plugin.cancel(id);
+  }
+
+  /// Cancels only the [ids] that still have an alarm waiting. [cancel] also
+  /// dismisses a notification already on screen, which a re-arm must not do.
+  Future<void> cancelWaiting(Set<int> ids) async {
+    if (ids.isEmpty) return;
+    for (final request in await pendingNotificationRequests()) {
+      if (ids.contains(request.id)) await cancel(request.id);
+    }
   }
 
   Future<void> cancelAll() async {

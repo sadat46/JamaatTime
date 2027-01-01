@@ -1,0 +1,17 @@
+group = "com.sadat.alarmclocktap"
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "com.sadat.alarmclocktap"
+    compileSdk = 35
+
+    defaultConfig {
+        minSdk = 23
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}

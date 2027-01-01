@@ -57,7 +57,7 @@ notifications/
 
 | Range | Type |
 |---|---|
-| 1101–1705 | prayer-end, `1101 + day*100 + prayerIndex` |
+| 1101–1705 | prayer-end, `1101 + day*100 + prayerIndex`; Isha uses the day it rings on (next morning) |
 | 2101–2705 | jamaat, `2101 + day*100 + prayerIndex` |
 | 3101–3107 | fajr-voice, `3101 + (calendar day number % 7)` — keyed by date, not offset |
 | 4_000_000 + hash(notifId) | FCM broadcast notices (dynamic; `NotificationIds.broadcast`) |
@@ -68,7 +68,9 @@ today/tomorrow ids, so the `*Reminders` / `*RemindersTomorrow` maps remain valid
 
 Fajr-voice ids follow the date so a re-arm after Fajr cannot replace an alarm the phone is still
 holding back (Honor delivers them late). Honor/Huawei phones are armed with
-`AndroidScheduleMode.alarmClock`; see `HonorPowerService`.
+`AndroidScheduleMode.alarmClock`; see `HonorPowerService` (Kotlin twin: `HonorPower.kt`). The local
+plugin `packages/alarm_clock_tap` makes a tap on the system's "next alarm" label open the app; it is
+a package so that it also registers on background engines.
 
 All IDs live in `notification_ids.dart`. Adding a new reminder type → new century prefix, declared in that file.
 

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.sadat.jamaattime.HonorPower
+import com.sadat.jamaattime.MainActivity
 
 /**
  * Thin wrapper over AlarmManager that schedules ringer-mode start/end events
@@ -107,7 +109,10 @@ object AutoVibrationScheduler {
         val canExact =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
         val mode = try {
-            if (canExact) {
+            if (canExact && HonorPower.holdsExactAlarms) {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(fireAt, openAppPi(context)), pi)
+                "alarmClock"
+            } else if (canExact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi)
                 "exact"
             } else {
@@ -120,6 +125,15 @@ object AutoVibrationScheduler {
         }
         Log.i(TAG, "scheduled action=$action prayer=$prayer day=$day fireAt=$fireAt mode=$mode")
     }
+
+    /** What a tap on the system's "next alarm" label opens. */
+    private fun openAppPi(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     // 3100..3169: REQ_BASE + day*10 + prayerIndex*2 + start|end. Day 0 keeps
     // the historical 3100-3109 codes so an upgrade still cancels old alarms.

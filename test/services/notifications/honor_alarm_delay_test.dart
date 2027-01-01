@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jamaat_time/services/honor_power_service.dart';
 import 'package:jamaat_time/services/notifications/notification_ids.dart';
 import 'package:jamaat_time/services/notifications/notification_permission_service.dart';
+import 'package:jamaat_time/services/notifications/reminders/prayer_end_reminder_scheduler.dart';
 import 'package:jamaat_time/services/notifications/reminders/tahajjud_end_fajr_start_notification_scheduler.dart';
 import 'package:jamaat_time/widgets/honor_app_launch_guide.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -113,6 +114,77 @@ void main() {
       for (final entry in before.arm.entries) {
         expect(after.arm[entry.key], entry.value);
       }
+    });
+  });
+
+  group('isha-end plan', () {
+    late tz.Location dhaka;
+
+    setUp(() => dhaka = tz.getLocation('Asia/Dhaka'));
+
+    // Fajr moves one minute a day so each night's reminder is recognisable.
+    List<Map<String, DateTime?>> daysFrom(int first, {int count = 7}) => [
+      for (var day = first; day < first + count; day++)
+        {
+          'Fajr': tz.TZDateTime(dhaka, 2027, 1, day, 5, 20 + day),
+          'Isha': tz.TZDateTime(dhaka, 2027, 1, day, 18, 40),
+        },
+    ];
+
+    ({Map<int, DateTime> isha, Set<int> stale}) planAt(
+      int day,
+      int hour, {
+      int count = 7,
+    }) {
+      final plan = PrayerEndReminderScheduler.planPrayerEnd(
+        days: daysFrom(day, count: count),
+        now: tz.TZDateTime(dhaka, 2027, 1, day, hour),
+        location: dhaka,
+      );
+      return (
+        isha: {
+          for (final c in plan.candidates)
+            if (c.prayerKey == 'Isha') c.id: c.scheduledTime,
+        },
+        stale: plan.stale,
+      );
+    }
+
+    test('a re-arm after midnight keeps the reminder due that night', () {
+      final tonight = tz.TZDateTime(dhaka, 2027, 1, 2, 5, 2);
+
+      expect(planAt(1, 23).isha.values, contains(tonight));
+      expect(planAt(2, 1).isha.values, contains(tonight));
+    });
+
+    test('a re-arm after midnight rewrites every id armed before it', () {
+      final before = planAt(1, 23).isha;
+      final after = planAt(2, 1).isha;
+
+      expect(after.keys, containsAll(before.keys));
+      expect(after.values.toSet(), hasLength(7));
+    });
+
+    test('a passed reminder is left alone, then cleaned up', () {
+      final todayId = NotificationIds.prayerEndFor(0, 'Isha')!;
+
+      final held = planAt(1, 6);
+      expect(held.isha.keys, isNot(contains(todayId)));
+      expect(held.stale, isEmpty);
+      expect(planAt(1, 9).stale, {todayId});
+    });
+
+    test('a today-only caller still gets the coming night', () {
+      expect(planAt(1, 20, count: 1).isha, {
+        NotificationIds.prayerEndFor(1, 'Isha'): tz.TZDateTime(
+          dhaka,
+          2027,
+          1,
+          2,
+          5,
+          1,
+        ),
+      });
     });
   });
 

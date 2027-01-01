@@ -1,5 +1,9 @@
 import '../notification_ids.dart';
 
+/// How long after its due time an alarm may still be waiting to be delivered.
+/// Honor phones were seen releasing alarms about 40 minutes late.
+const Duration heldAlarmGrace = Duration(hours: 2);
+
 class NotificationReminderCandidate {
   const NotificationReminderCandidate({
     required this.prayerKey,

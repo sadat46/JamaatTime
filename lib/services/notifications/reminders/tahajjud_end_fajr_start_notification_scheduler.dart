@@ -71,16 +71,7 @@ class TahajjudEndFajrStartNotificationScheduler {
         );
       }
 
-      if (plan.stale.isNotEmpty) {
-        // cancel() also dismisses a notification already on screen, so only
-        // touch ids that still have an alarm waiting.
-        final pending = await _scheduleGateway.pendingNotificationRequests();
-        for (final request in pending) {
-          if (plan.stale.contains(request.id)) {
-            await _scheduleGateway.cancel(request.id);
-          }
-        }
-      }
+      await _scheduleGateway.cancelWaiting(plan.stale);
 
       if (plan.arm.isEmpty) {
         developer.log(
@@ -96,10 +87,6 @@ class TahajjudEndFajrStartNotificationScheduler {
       );
     }
   }
-
-  /// How long after Fajr its alarm may still be waiting to be delivered.
-  /// Honor phones were seen releasing alarms about 40 minutes late.
-  static const Duration heldAlarmGrace = Duration(hours: 2);
 
   /// Splits the fajr-voice ids into those to [arm] and those that are [stale].
   /// The id of a Fajr that passed within [heldAlarmGrace] is in neither: its

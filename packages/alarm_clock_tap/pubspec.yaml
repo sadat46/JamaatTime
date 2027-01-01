@@ -1,0 +1,19 @@
+name: alarm_clock_tap
+description: Makes tapping the "next alarm" label open the app for alarms armed by flutter_local_notifications.
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+  flutter: '>=3.32.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.sadat.alarmclocktap
+        pluginClass: AlarmClockTapPlugin
