@@ -34,10 +34,16 @@ class NotificationIds {
   static int? jamaatFor(int dayOffset, String prayer) =>
       _idFor(_jamaatBase, dayOffset, prayer);
 
-  /// Fajr-voice id for [dayOffset] days from today (3101-3107).
-  static int? fajrVoiceFor(int dayOffset) {
-    if (!_isValidDay(dayOffset)) return null;
-    return _fajrVoiceBase + dayOffset;
+  /// Fajr-voice id for the Fajr on [date] (3101-3107).
+  ///
+  /// Keyed by calendar date, not by distance from today, so a re-arm never
+  /// reuses the id of an alarm that is due but still held by the phone. Any
+  /// [horizonDays] consecutive dates map to distinct ids.
+  static int fajrVoiceFor(DateTime date) {
+    final dayNumber =
+        DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+    return _fajrVoiceBase + dayNumber % horizonDays;
   }
 
   /// Every prayer-end id across the horizon — for targeted cancellation.
@@ -109,9 +115,6 @@ class NotificationIds {
     _jamaatBase,
     1,
   );
-
-  static const int fajrVoice = _fajrVoiceBase;
-  static const int fajrVoiceTomorrow = _fajrVoiceBase + 1;
 
   // FCM broadcast notices share a single dynamic range, offset well clear of
   // the reminder ranges above (max 3107). The local id is derived

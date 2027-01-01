@@ -1,5 +1,6 @@
 package com.sadat.jamaattime
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,6 +13,15 @@ class BatteryOptimizationChannel(messenger: BinaryMessenger, private val context
 
     companion object {
         const val CHANNEL_NAME = "jamaat_time/battery_optimization"
+
+        // The "App launch" page on Honor (MagicOS) and Huawei (EMUI).
+        private val APP_LAUNCH_PAGES = listOf("com.hihonor.systemmanager", "com.huawei.systemmanager")
+            .flatMap { pkg ->
+                listOf(
+                    "startupmgr.ui.StartupNormalAppListActivity",
+                    "appcontrol.activity.StartupAppControlActivity",
+                ).map { ComponentName(pkg, "$pkg.$it") }
+            }
     }
 
     private val channel = MethodChannel(messenger, CHANNEL_NAME)
@@ -30,9 +40,31 @@ class BatteryOptimizationChannel(messenger: BinaryMessenger, private val context
                     context.startActivity(intent)
                     result.success(null)
                 }
+                "openAppLaunchSettings" -> {
+                    openAppLaunchSettings()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun openAppLaunchSettings() {
+        for (page in APP_LAUNCH_PAGES) {
+            try {
+                context.startActivity(
+                    Intent().setComponent(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: Exception) {
+                // Missing or not exported on this OS version: try the next one.
+            }
+        }
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     private fun isIgnoringBatteryOptimizations(): Boolean {

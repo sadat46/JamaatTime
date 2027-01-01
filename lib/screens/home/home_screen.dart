@@ -8,8 +8,10 @@ import '../../core/app_theme_tokens.dart';
 import '../../core/locale_text.dart';
 import '../../models/jamaat_location.dart';
 import '../../services/battery_optimization_service.dart';
+import '../../services/honor_power_service.dart';
 import '../../services/settings_service.dart';
 import '../../widgets/forbidden_times_widget.dart';
+import '../../widgets/honor_app_launch_guide.dart';
 import '../../widgets/sahri_iftar_widget.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'home_controller.dart';
@@ -59,7 +61,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (!mounted) return;
         // Startup state is now applied, so jamaatLocation.source is settled.
         _maybePromptSelectMosque();
-        unawaited(_maybePromptBatteryOptimization());
+        unawaited(_maybePromptBackgroundAccess());
       });
     }
   }
@@ -173,19 +175,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// At most one of these per app start, so a first launch does not open with
+  /// a pile of dialogs.
+  Future<void> _maybePromptBackgroundAccess() async {
+    if (await _maybePromptBatteryOptimization()) return;
+    await _maybePromptHonorAppLaunch();
+  }
+
+  Future<void> _maybePromptHonorAppLaunch() async {
+    if (!mounted || !widget.isActive) return;
+    if (!await HonorPowerService.isAffectedDevice()) return;
+    final settings = SettingsService();
+    if (await settings.getHonorAppLaunchPromptShown()) return;
+    if (!mounted) return;
+
+    await settings.setHonorAppLaunchPromptShown(true);
+    if (!mounted) return;
+    await showHonorAppLaunchDialog(context);
+  }
+
+  /// Returns whether the prompt was shown.
+  ///
   /// Shown once, only on Android, and only while the app is actually
   /// battery-restricted. Without the exemption the daily background re-arm can
   /// be throttled for days, which is what silently kills jamaat reminders and
   /// freezes the widget.
-  Future<void> _maybePromptBatteryOptimization() async {
-    if (!Platform.isAndroid || !mounted || !widget.isActive) return;
+  Future<bool> _maybePromptBatteryOptimization() async {
+    if (!Platform.isAndroid || !mounted || !widget.isActive) return false;
     final settings = SettingsService();
-    if (await settings.getBatteryOptimizationPromptShown()) return;
-    if (await BatteryOptimizationService.isIgnoring()) return;
-    if (!mounted) return;
+    if (await settings.getBatteryOptimizationPromptShown()) return false;
+    if (await BatteryOptimizationService.isIgnoring()) return false;
+    if (!mounted) return false;
 
     await settings.setBatteryOptimizationPromptShown(true);
     await _showBatteryOptimizationDialog();
+    return true;
   }
 
   Future<void> _showBatteryOptimizationDialog() async {

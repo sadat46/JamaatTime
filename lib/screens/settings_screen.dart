@@ -11,8 +11,10 @@ import '../features/family_safety/presentation/privacy_explanation_page.dart';
 import '../l10n/app_localizations.dart';
 import '../services/auto_vibration_service.dart';
 import '../services/battery_optimization_service.dart';
+import '../services/honor_power_service.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/settings_service.dart';
+import '../widgets/honor_app_launch_guide.dart';
 import 'local_jamaat_edit_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -44,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   };
   bool _exactAlarmsGranted = true;
   bool _batteryOptimizationIgnored = true;
+  bool _isHonorDevice = false;
   ({DateTime? lastRearm, String? result, DateTime? armedThrough})
   _rearmHealth = (lastRearm: null, result: null, armedThrough: null);
   bool _autoVibrationEnabled = false;
@@ -145,6 +148,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final batteryIgnored = Platform.isAndroid
         ? await BatteryOptimizationService.isIgnoring()
         : true;
+    final isHonorDevice = await HonorPowerService.isAffectedDevice();
     final autoVibrationEnabled = await _settingsService
         .getAutoVibrationEnabled();
     final autoVibrationBefore = await _settingsService
@@ -170,6 +174,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       };
       _exactAlarmsGranted = exactAlarms;
       _batteryOptimizationIgnored = batteryIgnored;
+      _isHonorDevice = isHonorDevice;
       _rearmHealth = rearmHealth;
       _autoVibrationEnabled = autoVibrationEnabled;
       _autoVibrationMinutesBefore = autoVibrationBefore;
@@ -1309,6 +1314,20 @@ class _SettingsScreenState extends State<SettingsScreen>
             onTap: () => _openSettingsSubpage(_buildBatteryOptimizationPage),
           ),
         ],
+        if (_isHonorDevice) ...[
+          const SizedBox(height: 12),
+          _buildMenuCard(
+            icon: Icons.rocket_launch,
+            color: const Color(0xFFD84315),
+            title: 'Honor/Huawei App launch',
+            subtitle: _tr(
+              'রিমাইন্ডার দেরিতে এলে এই সেটিংটি বদলে নিন।',
+              'Change this setting if reminders arrive late.',
+            ),
+            chip: _tr('গুরুত্বপূর্ণ', 'Important'),
+            onTap: () => _openSettingsSubpage(_buildHonorAppLaunchPage),
+          ),
+        ],
       ],
     );
   }
@@ -1478,6 +1497,35 @@ class _SettingsScreenState extends State<SettingsScreen>
               _buildRearmHealthTile(),
             ],
           ),
+      ],
+    );
+  }
+
+  Widget _buildHonorAppLaunchPage(BuildContext context) {
+    return _buildSubpageScaffold(
+      title: 'Honor/Huawei App launch',
+      children: [
+        _buildSectionCard(
+          icon: Icons.rocket_launch,
+          color: const Color(0xFFD84315),
+          title: _tr('সময়মতো রিমাইন্ডার পেতে', 'Get reminders on time'),
+          subtitle: _tr(
+            'চার্জে না থাকলে এই ফোন রিমাইন্ডার দেরিতে দিতে পারে। এই সেটিংটি একবার বদলে নিন।',
+            'When it is not charging, this phone can delay reminders. Change this setting once.',
+          ),
+          children: [
+            const HonorAppLaunchSteps(),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _brandGreen),
+                onPressed: HonorPowerService.openAppLaunchSettings,
+                child: Text(_tr('সেটিং খুলুন', 'Open settings')),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

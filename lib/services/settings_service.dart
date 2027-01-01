@@ -48,6 +48,8 @@ class SettingsService {
   static const String _keyAutoVibrationMinutesAfter =
       'auto_vibration_minutes_after';
   static const String _keySetupComplete = 'setup_complete';
+  static const String _keyHonorAppLaunchPromptShown =
+      'honor_app_launch_prompt_shown';
   static const String _keyBatteryOptimizationPromptShown =
       'battery_optimization_prompt_shown';
   static const String _keyLastRearmEpochMs = 'last_rearm_epoch_ms';
@@ -243,6 +245,18 @@ class SettingsService {
   Future<void> setBatteryOptimizationPromptShown(bool shown) async {
     final prefs = await _prefs;
     await prefs.setBool(_keyBatteryOptimizationPromptShown, shown);
+  }
+
+  /// Whether the one-time Honor/Huawei "App launch" guide has been shown. The
+  /// phone does not expose that setting's state, so it cannot be re-checked.
+  Future<bool> getHonorAppLaunchPromptShown() async {
+    final prefs = await _prefs;
+    return prefs.getBool(_keyHonorAppLaunchPromptShown) ?? false;
+  }
+
+  Future<void> setHonorAppLaunchPromptShown(bool shown) async {
+    final prefs = await _prefs;
+    await prefs.setBool(_keyHonorAppLaunchPromptShown, shown);
   }
 
   /// Records the outcome of a re-arm pass (background worker or foreground

@@ -137,7 +137,7 @@ class NotificationScheduleGateway {
         'JT_NOTIFY ${notificationType == 'jamaat' ? 'jamaat_reminder' : 'prayer_end'} '
         'scheduled id=$id type=$notificationType '
         'channel=${config.channelId} at=${scheduledDate.toIso8601String()} '
-        'mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
+        'mode=${_permissionService.androidScheduleMode.name}',
       );
     } catch (e) {
       debugPrint('JT_NOTIFY error id=$id type=$notificationType $e');
@@ -185,7 +185,7 @@ class NotificationScheduleGateway {
       debugPrint(
         'JT_NOTIFY fajr_voice scheduled id=$id '
         'at=${scheduledTime.toIso8601String()} '
-        'mode=${_permissionService.exactAlarmsAvailable ? "exact" : "inexact"}',
+        'mode=${_permissionService.androidScheduleMode.name}',
       );
     } catch (e) {
       debugPrint('JT_NOTIFY fajr_voice error id=$id $e');

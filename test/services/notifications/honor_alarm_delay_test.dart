@@ -1,0 +1,149 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jamaat_time/services/honor_power_service.dart';
+import 'package:jamaat_time/services/notifications/notification_ids.dart';
+import 'package:jamaat_time/services/notifications/notification_permission_service.dart';
+import 'package:jamaat_time/services/notifications/reminders/tahajjud_end_fajr_start_notification_scheduler.dart';
+import 'package:jamaat_time/widgets/honor_app_launch_guide.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../helpers/localized_test_wrapper.dart';
+
+void main() {
+  setUpAll(tzdata.initializeTimeZones);
+
+  group('schedule mode', () {
+    test('only phones that hold exact alarms use the alarm-clock type', () {
+      AndroidScheduleMode mode({required bool exact, required bool honor}) =>
+          NotificationPermissionService.scheduleModeFor(
+            exactAlarmsAvailable: exact,
+            useAlarmClock: honor,
+          );
+
+      expect(mode(exact: true, honor: true), AndroidScheduleMode.alarmClock);
+      expect(
+        mode(exact: true, honor: false),
+        AndroidScheduleMode.exactAllowWhileIdle,
+      );
+      // alarmClock throws without the exact-alarm permission.
+      expect(
+        mode(exact: false, honor: true),
+        AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    });
+
+    test('recognises Honor and Huawei only', () {
+      bool affected(String manufacturer, String brand) =>
+          HonorPowerService.isAffectedVendor(
+            manufacturer: manufacturer,
+            brand: brand,
+          );
+
+      expect(affected('HONOR', 'HONOR'), isTrue);
+      expect(affected('HUAWEI', 'HONOR'), isTrue);
+      expect(affected('HUAWEI', 'HUAWEI'), isTrue);
+      expect(affected('samsung', 'samsung'), isFalse);
+      expect(affected('OPPO', 'OPPO'), isFalse);
+    });
+  });
+
+  group('fajr voice plan', () {
+    late tz.Location dhaka;
+    late List<Map<String, DateTime?>> days;
+
+    setUp(() {
+      dhaka = tz.getLocation('Asia/Dhaka');
+      days = [
+        for (var day = 1; day <= NotificationIds.horizonDays; day++)
+          {'Fajr': tz.TZDateTime(dhaka, 2027, 1, day, 5, 20)},
+      ];
+    });
+
+    ({Map<int, tz.TZDateTime> arm, Set<int> stale}) planAt(
+      int hour,
+      int minute, {
+      int day = 1,
+    }) => TahajjudEndFajrStartNotificationScheduler.planFajrVoice(
+      days: days,
+      now: tz.TZDateTime(dhaka, 2027, 1, day, hour, minute),
+      location: dhaka,
+    );
+
+    test('a re-arm after Fajr leaves the held alarm alone', () {
+      final before = planAt(4, 0);
+      final heldId = before.arm.entries
+          .singleWhere((e) => e.value.day == 1)
+          .key;
+
+      final after = planAt(5, 40);
+
+      expect(after.arm.containsKey(heldId), isFalse);
+      expect(after.stale, isNot(contains(heldId)));
+      // Every other day keeps the id it already had.
+      for (final entry in after.arm.entries) {
+        expect(before.arm[entry.key], entry.value);
+      }
+      expect(after.arm, hasLength(6));
+    });
+
+    test('the id is released once the grace period is over', () {
+      final heldId = NotificationIds.fajrVoiceFor(DateTime(2027, 1, 1));
+
+      expect(planAt(7, 20).stale, isEmpty);
+      expect(planAt(7, 21).stale, {heldId});
+    });
+
+    test('a full horizon uses every id exactly once', () {
+      final plan = planAt(4, 0);
+
+      expect(plan.arm.keys.toSet(), NotificationIds.allFajrVoiceIds.toSet());
+      expect(plan.stale, isEmpty);
+    });
+
+    test('ids stay with their date when the day rolls over', () {
+      final before = planAt(23, 0);
+      days = [
+        for (var day = 2; day <= 1 + NotificationIds.horizonDays; day++)
+          {'Fajr': tz.TZDateTime(dhaka, 2027, 1, day, 5, 20)},
+      ];
+      final after = planAt(0, 5, day: 2);
+
+      for (final entry in before.arm.entries) {
+        expect(after.arm[entry.key], entry.value);
+      }
+    });
+  });
+
+  testWidgets('the guide fits a small phone in both languages', (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    for (final code in ['en', 'bn']) {
+      await tester.pumpWidget(
+        wrapWithLocale(
+          locale: Locale(code),
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showHonorAppLaunchDialog(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final later = find.text(code == 'en' ? 'Later' : 'পরে');
+      expect(find.byType(HonorAppLaunchSteps), findsOneWidget);
+      expect(later, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+    }
+  });
+}

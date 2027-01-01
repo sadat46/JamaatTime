@@ -60,34 +60,29 @@ class TahajjudEndFajrStartNotificationScheduler {
         dailyPrayerTimes: dailyPrayerTimes,
       );
 
-      // Slots are filled by chronological position among the *future* Fajrs, so
-      // slot 0 is always the next one to fire regardless of how far into today
-      // we are. Any slot left over is cancelled so a shrinking horizon can't
-      // strand a stale alarm.
-      final upcoming = <tz.TZDateTime>[];
-      for (final day in days) {
-        final fajr = day['Fajr'];
-        if (fajr == null) continue;
-        final local = tz.TZDateTime.from(fajr, location);
-        if (local.isAfter(now)) upcoming.add(local);
-      }
-      upcoming.sort();
+      final plan = planFajrVoice(days: days, now: now, location: location);
 
-      for (var slot = 0; slot < NotificationIds.horizonDays; slot++) {
-        final id = NotificationIds.fajrVoiceFor(slot)!;
-        if (slot >= upcoming.length) {
-          await _scheduleGateway.cancel(id);
-          continue;
-        }
+      for (final entry in plan.arm.entries) {
         await _scheduleGateway.scheduleFajrVoice(
-          id: id,
+          id: entry.key,
           title: strings.notification_prayerTitle(prayerLabel),
           body: strings.notification_fajrStartBody(prayerLabel),
-          scheduledTime: upcoming[slot],
+          scheduledTime: entry.value,
         );
       }
 
-      if (upcoming.isEmpty) {
+      if (plan.stale.isNotEmpty) {
+        // cancel() also dismisses a notification already on screen, so only
+        // touch ids that still have an alarm waiting.
+        final pending = await _scheduleGateway.pendingNotificationRequests();
+        for (final request in pending) {
+          if (plan.stale.contains(request.id)) {
+            await _scheduleGateway.cancel(request.id);
+          }
+        }
+      }
+
+      if (plan.arm.isEmpty) {
         developer.log(
           'JT_NOTIFY fajr_voice skipped reason=no_future_fajr',
           name: 'NotificationService',
@@ -100,6 +95,37 @@ class TahajjudEndFajrStartNotificationScheduler {
         error: e,
       );
     }
+  }
+
+  /// How long after Fajr its alarm may still be waiting to be delivered.
+  /// Honor phones were seen releasing alarms about 40 minutes late.
+  static const Duration heldAlarmGrace = Duration(hours: 2);
+
+  /// Splits the fajr-voice ids into those to [arm] and those that are [stale].
+  /// The id of a Fajr that passed within [heldAlarmGrace] is in neither: its
+  /// alarm may be due but not delivered yet, and replacing or cancelling it
+  /// would lose that day's reminder.
+  @visibleForTesting
+  static ({Map<int, tz.TZDateTime> arm, Set<int> stale}) planFajrVoice({
+    required List<Map<String, DateTime?>> days,
+    required tz.TZDateTime now,
+    required tz.Location location,
+  }) {
+    final arm = <int, tz.TZDateTime>{};
+    final stale = NotificationIds.allFajrVoiceIds.toSet();
+    for (final day in days) {
+      final fajr = day['Fajr'];
+      if (fajr == null) continue;
+      final local = tz.TZDateTime.from(fajr, location);
+      final id = NotificationIds.fajrVoiceFor(local);
+      if (local.isAfter(now)) {
+        arm[id] = local;
+        stale.remove(id);
+      } else if (now.difference(local) <= heldAlarmGrace) {
+        stale.remove(id);
+      }
+    }
+    return (arm: arm, stale: stale);
   }
 
   static tz.TZDateTime nextTahajjudEndFajrStartNotificationTime({

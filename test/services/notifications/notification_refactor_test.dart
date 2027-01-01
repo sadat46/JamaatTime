@@ -27,7 +27,9 @@ void main() {
         'Maghrib': 2104,
         'Isha': 2105,
       });
-      expect(NotificationIds.fajrVoice, 3101);
+      expect(NotificationIds.allFajrVoiceIds, [
+        for (var id = 3101; id <= 3107; id++) id,
+      ]);
     });
   });
 
