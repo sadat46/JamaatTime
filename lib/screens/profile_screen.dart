@@ -1,14 +1,15 @@
-import 'dart:convert';
 import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/app_version.dart';
 import '../l10n/app_localizations.dart';
+import '../services/app_update_manifest.dart';
+import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
 import '../services/bookmark_service.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/profile/profile_logged_in_content.dart';
 import 'admin_tools_screen.dart';
 import 'settings_screen.dart';
@@ -40,8 +41,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _passwordVisible = false;
   bool _confirmPasswordVisible = false;
   String _version = '';
-  String? _currentVersion;
-  String? _buildNumber;
   bool _isChecking = false;
 
   @override
@@ -85,15 +84,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final info = await PackageInfo.fromPlatform();
       if (!mounted) return;
       setState(() {
-        final publicBuildNumber = AppVersion.publicBuildNumber(
-          info.buildNumber,
-        );
         _version = AppVersion.label(
           version: info.version,
           buildNumber: info.buildNumber,
         );
-        _currentVersion = info.version;
-        _buildNumber = publicBuildNumber;
       });
     } catch (_) {
       // Keep version empty if package info is unavailable.
@@ -102,133 +96,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _checkForUpdate() async {
     if (_isChecking) return;
+    final updater = AppUpdateService.instance;
+    if (!updater.isSupported) {
+      await _openDownloadPage();
+      return;
+    }
 
-    setState(() {
-      _isChecking = true;
-    });
+    setState(() => _isChecking = true);
+    final result = await updater.checkForUpdate();
+    if (!mounted) return;
+    setState(() => _isChecking = false);
 
-    try {
-      final response = await http.get(
-        Uri.parse(
-          'https://api.github.com/repos/sadat46/jaamat-time-release/releases/latest',
-        ),
-        headers: const {'Accept': 'application/vnd.github+json'},
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('GitHub responded with status ${response.statusCode}');
-      }
-
-      final data = json.decode(response.body) as Map<String, dynamic>;
-      final latestTag = (data['tag_name'] as String? ?? '').trim();
-      final releaseUrl = data['html_url'] as String?;
-      final assets = data['assets'] as List<dynamic>? ?? const [];
-
-      if (latestTag.isEmpty) {
-        throw Exception('Latest release tag not found');
-      }
-
-      final current = _currentVersion ?? '0.0.0';
-      final isNewer = AppVersion.isNewer(
-        tag: latestTag,
-        version: current,
-        buildNumber: _buildNumber ?? '',
-      );
-
-      if (!isNewer) {
-        _showUpdateSnackBar('You are using the latest version');
-        return;
-      }
-
-      String? downloadUrl;
-      for (final asset in assets) {
-        if (asset is Map<String, dynamic>) {
-          final name = asset['name'] as String?;
-          final url = asset['browser_download_url'] as String?;
-          if (name != null &&
-              name.toLowerCase().endsWith('.apk') &&
-              url != null) {
-            downloadUrl = url;
-            break;
-          }
-        }
-      }
-
-      downloadUrl ??= releaseUrl;
-      if (downloadUrl == null) {
-        _showUpdateSnackBar('Update available but no download link provided');
-        return;
-      }
-
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: const Text('Update Available'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Current version: $current'),
-                if (_buildNumber != null) Text('Build: $_buildNumber'),
-                const SizedBox(height: 12),
-                Text('Latest version: $latestTag'),
-                if (data['body'] is String &&
-                    (data['body'] as String).isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    data['body'] as String,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Not Now'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  Navigator.of(dialogContext).pop();
-                  await _launchDownload(downloadUrl!);
-                },
-                child: const Text('Download'),
-              ),
-            ],
-          );
-        },
-      );
-    } catch (error) {
-      debugPrint('ProfileScreen: Update check failed - $error');
-      _showUpdateSnackBar('Failed to check for updates');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isChecking = false;
-        });
-      }
+    final strings = AppLocalizations.of(context);
+    switch (result) {
+      case AppUpdateAvailable(:final manifest):
+        await AppUpdateDialog.show(context, manifest);
+      case AppUpdateUpToDate():
+        _showUpdateSnackBar(strings.appUpdateUpToDate);
+      case AppUpdateIncompatible():
+        _showUpdateSnackBar(strings.appUpdateIncompatible);
+      case AppUpdateCheckFailed(:final reason):
+        debugPrint('ProfileScreen: Update check failed - $reason');
+        _showUpdateSnackBar(
+          strings.appUpdateCheckFailed,
+          action: SnackBarAction(
+            label: strings.appUpdateOpenDownloadPage,
+            onPressed: _openDownloadPage,
+          ),
+        );
     }
   }
 
-  Future<void> _launchDownload(String url) async {
+  Future<void> _openDownloadPage() async {
     try {
-      final uri = Uri.parse(url);
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        throw Exception('Unable to open $url');
-      }
+      await launchUrl(
+        AppUpdateManifest.latestReleasePageUri,
+        mode: LaunchMode.externalApplication,
+      );
     } catch (error) {
       debugPrint('ProfileScreen: Launch failed - $error');
-      _showUpdateSnackBar('Could not open download link');
     }
   }
 
-  void _showUpdateSnackBar(String message) {
+  void _showUpdateSnackBar(String message, {SnackBarAction? action}) {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(SnackBar(content: Text(message), action: action));
   }
 
   String _roleLabel() {
@@ -408,7 +322,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       )
                     : const Icon(Icons.system_update_alt),
-                label: Text(_isChecking ? 'Checking...' : 'Check for Updates'),
+                label: Text(
+                  _isChecking
+                      ? AppLocalizations.of(context).appUpdateChecking
+                      : AppLocalizations.of(context).appUpdateCheck,
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _brandGreen,
                   foregroundColor: Colors.white,

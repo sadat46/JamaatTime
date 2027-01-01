@@ -55,6 +55,9 @@ class SettingsService {
   static const String _keyArmedThroughEpochMs = 'armed_through_epoch_ms';
   static const String _keyLastWidgetWriteEpochMs = 'last_widget_write_epoch_ms';
   static const String _keyLastWidgetWriteResult = 'last_widget_write_result';
+  static const String _keyUpdateLastCheckMs = 'app_update_last_check_ms';
+  static const String _keyUpdateSnoozedCode = 'app_update_snoozed_code';
+  static const String _keyUpdateSnoozedUntilMs = 'app_update_snoozed_until_ms';
   static const int defaultAutoVibrationMinutesBefore = 5;
   static const int defaultAutoVibrationMinutesAfter = 15;
   static const int maxAutoVibrationMinutesBefore = 20;
@@ -385,6 +388,36 @@ class SettingsService {
     final prefs = await _prefs;
     await prefs.setBool(_keySetupComplete, value);
     _controller.add(null);
+  }
+
+  // In-app updater bookkeeping. Deliberately silent on [onSettingsChanged]:
+  // nothing in the UI or the reminder schedule depends on it.
+
+  Future<int?> getUpdateLastCheckMs() async =>
+      (await _prefs).getInt(_keyUpdateLastCheckMs);
+
+  Future<void> setUpdateLastCheckMs(int? value) async {
+    final prefs = await _prefs;
+    if (value == null) {
+      await prefs.remove(_keyUpdateLastCheckMs);
+    } else {
+      await prefs.setInt(_keyUpdateLastCheckMs, value);
+    }
+  }
+
+  Future<int?> getUpdateSnoozedCode() async =>
+      (await _prefs).getInt(_keyUpdateSnoozedCode);
+
+  Future<int?> getUpdateSnoozedUntilMs() async =>
+      (await _prefs).getInt(_keyUpdateSnoozedUntilMs);
+
+  Future<void> setUpdateSnooze({
+    required int versionCode,
+    required int untilMs,
+  }) async {
+    final prefs = await _prefs;
+    await prefs.setInt(_keyUpdateSnoozedCode, versionCode);
+    await prefs.setInt(_keyUpdateSnoozedUntilMs, untilMs);
   }
 
   // ──────────────────────────────────────────────────────────────────────────

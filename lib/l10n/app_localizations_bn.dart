@@ -357,4 +357,96 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String get websiteProtectionLimitsBullets =>
       '• Android-এর Private DNS সেটিংসে ফ্যামিলি DNS সার্ভার সেট থাকা অবস্থায়ই কেবল ফিল্টারিং কাজ করে।\n• Firefox বা Brave-এর মতো ব্রাউজারে নিজস্ব এনক্রিপ্টেড DNS (DoH) চালু থাকলে তা এড়িয়ে যায়।\n• হার্ডকোডেড DNS সার্ভার থাকা অ্যাপ ফিল্টার করা যায় না।\n• অন্য নেটওয়ার্ক, কোনো VPN অ্যাপ, বা ডিভাইসের অন্য ইউজার প্রোফাইল দিয়ে এড়ানো সম্ভব।\n• যে কেউ Android Settings খুলতে পারলে এটি বন্ধ করে দিতে পারে।\nএটি একটি সহায়ক সুরক্ষা, পূর্ণ গ্যারান্টি নয়।';
+
+  @override
+  String get appUpdateAvailableTitle => 'আপডেট পাওয়া গেছে';
+
+  @override
+  String appUpdateAvailableBody(String version) {
+    return 'নতুন ভার্সন $version পাওয়া যাচ্ছে।';
+  }
+
+  @override
+  String appUpdateSize(String size) {
+    return 'ডাউনলোড সাইজ: $size MB';
+  }
+
+  @override
+  String get appUpdateDownloadingTitle => 'আপডেট ডাউনলোড হচ্ছে';
+
+  @override
+  String appUpdateProgress(int percent, String received, String total) {
+    return '$percent% · $total MB-এর মধ্যে $received MB';
+  }
+
+  @override
+  String get appUpdateReadyTitle => 'আপডেট প্রস্তুত';
+
+  @override
+  String appUpdateReadyBody(String version) {
+    return 'ভার্সন $version ডাউনলোড ও যাচাই করা হয়েছে।';
+  }
+
+  @override
+  String get appUpdateInstallHint =>
+      'ইনস্টল নিশ্চিত করতে Android অনুমতি চাইবে। চাইলে Jamaat Time-কে এই উৎস থেকে অ্যাপ ইনস্টলের অনুমতি দিন।';
+
+  @override
+  String get appUpdateFailedTitle => 'আপডেট হয়নি';
+
+  @override
+  String get appUpdateErrorNetwork =>
+      'আপডেট ডাউনলোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।';
+
+  @override
+  String get appUpdateErrorStorage =>
+      'আপডেট ডাউনলোডের জন্য ফোনে যথেষ্ট জায়গা নেই।';
+
+  @override
+  String get appUpdateErrorVerification =>
+      'ডাউনলোড করা ফাইলটি যাচাইয়ে উত্তীর্ণ হয়নি। আবার চেষ্টা করুন।';
+
+  @override
+  String get appUpdateErrorSave =>
+      'আপডেট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।';
+
+  @override
+  String get appUpdateErrorInstaller => 'ইনস্টলার খোলা যায়নি।';
+
+  @override
+  String get appUpdateLater => 'পরে';
+
+  @override
+  String get appUpdateUpdate => 'আপডেট করুন';
+
+  @override
+  String get appUpdateCancel => 'বাতিল';
+
+  @override
+  String get appUpdateInstall => 'ইনস্টল করুন';
+
+  @override
+  String get appUpdateClose => 'বন্ধ করুন';
+
+  @override
+  String get appUpdateRetry => 'আবার চেষ্টা করুন';
+
+  @override
+  String get appUpdateCheck => 'আপডেট দেখুন';
+
+  @override
+  String get appUpdateChecking => 'দেখা হচ্ছে...';
+
+  @override
+  String get appUpdateUpToDate => 'আপনি সর্বশেষ ভার্সন ব্যবহার করছেন';
+
+  @override
+  String get appUpdateIncompatible =>
+      'নতুন ভার্সন আছে, কিন্তু এই ফোনে চলবে না।';
+
+  @override
+  String get appUpdateCheckFailed => 'আপডেট দেখা যায়নি';
+
+  @override
+  String get appUpdateOpenDownloadPage => 'ডাউনলোড পেজ খুলুন';
 }

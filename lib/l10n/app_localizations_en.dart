@@ -356,4 +356,96 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get websiteProtectionLimitsBullets =>
       '• Filtering works only while the family DNS server stays set in Android\'s Private DNS setting.\n• Browsers with their own encrypted DNS (DoH) turned on, such as Firefox or Brave, bypass it.\n• Apps with hardcoded DNS servers cannot be filtered.\n• Another network, a VPN app, or a different user profile on the device can bypass it.\n• Anyone who can open Android Settings can turn it off.\nThis is a helpful guard, not a guarantee.';
+
+  @override
+  String get appUpdateAvailableTitle => 'Update available';
+
+  @override
+  String appUpdateAvailableBody(String version) {
+    return 'Version $version is available.';
+  }
+
+  @override
+  String appUpdateSize(String size) {
+    return 'Download size: $size MB';
+  }
+
+  @override
+  String get appUpdateDownloadingTitle => 'Downloading update';
+
+  @override
+  String appUpdateProgress(int percent, String received, String total) {
+    return '$percent% · $received of $total MB';
+  }
+
+  @override
+  String get appUpdateReadyTitle => 'Update ready';
+
+  @override
+  String appUpdateReadyBody(String version) {
+    return 'Version $version has been downloaded and verified.';
+  }
+
+  @override
+  String get appUpdateInstallHint =>
+      'Android will ask you to confirm the install. If asked, allow Jamaat Time to install apps from this source.';
+
+  @override
+  String get appUpdateFailedTitle => 'Update failed';
+
+  @override
+  String get appUpdateErrorNetwork =>
+      'The update could not be downloaded. Check your connection and try again.';
+
+  @override
+  String get appUpdateErrorStorage =>
+      'Not enough storage to download the update.';
+
+  @override
+  String get appUpdateErrorVerification =>
+      'The downloaded file did not pass verification. Please try again.';
+
+  @override
+  String get appUpdateErrorSave =>
+      'The update could not be saved. Please try again.';
+
+  @override
+  String get appUpdateErrorInstaller => 'The installer could not be opened.';
+
+  @override
+  String get appUpdateLater => 'Later';
+
+  @override
+  String get appUpdateUpdate => 'Update';
+
+  @override
+  String get appUpdateCancel => 'Cancel';
+
+  @override
+  String get appUpdateInstall => 'Install';
+
+  @override
+  String get appUpdateClose => 'Close';
+
+  @override
+  String get appUpdateRetry => 'Retry';
+
+  @override
+  String get appUpdateCheck => 'Check for Updates';
+
+  @override
+  String get appUpdateChecking => 'Checking...';
+
+  @override
+  String get appUpdateUpToDate => 'You are using the latest version';
+
+  @override
+  String get appUpdateIncompatible =>
+      'A new version exists, but it does not support this phone.';
+
+  @override
+  String get appUpdateCheckFailed => 'Could not check for updates';
+
+  @override
+  String get appUpdateOpenDownloadPage => 'Open download page';
 }

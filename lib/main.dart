@@ -27,6 +27,7 @@ import 'core/crash_reporting.dart';
 import 'core/firebase_bootstrap.dart';
 import 'core/timezone_bootstrap.dart';
 import 'themes/green_theme.dart';
+import 'widgets/app_update_dialog.dart';
 
 // Global navigator key shared with FcmService so push taps can route from
 // outside the widget tree.
@@ -172,9 +173,33 @@ class MainScaffold extends StatefulWidget {
   State<MainScaffold> createState() => _MainScaffoldState();
 }
 
-class _MainScaffoldState extends State<MainScaffold> {
+class _MainScaffoldState extends State<MainScaffold>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
   final Set<int> _builtTabIndexes = <int>{0};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkForAppUpdate());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkForAppUpdate();
+  }
+
+  void _checkForAppUpdate() {
+    if (!mounted) return;
+    unawaited(AppUpdateDialog.maybePromptAutomatically(context));
+  }
 
   void _onItemTapped(int index) {
     setState(() {

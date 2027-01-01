@@ -709,6 +709,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'• Filtering works only while the family DNS server stays set in Android\'s Private DNS setting.\n• Browsers with their own encrypted DNS (DoH) turned on, such as Firefox or Brave, bypass it.\n• Apps with hardcoded DNS servers cannot be filtered.\n• Another network, a VPN app, or a different user profile on the device can bypass it.\n• Anyone who can open Android Settings can turn it off.\nThis is a helpful guard, not a guarantee.'**
   String get websiteProtectionLimitsBullets;
+
+  /// In-app updater: AvailableTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get appUpdateAvailableTitle;
+
+  /// In-app updater: AvailableBody
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is available.'**
+  String appUpdateAvailableBody(String version);
+
+  /// In-app updater: Size
+  ///
+  /// In en, this message translates to:
+  /// **'Download size: {size} MB'**
+  String appUpdateSize(String size);
+
+  /// In-app updater: DownloadingTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading update'**
+  String get appUpdateDownloadingTitle;
+
+  /// In-app updater: Progress
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% · {received} of {total} MB'**
+  String appUpdateProgress(int percent, String received, String total);
+
+  /// In-app updater: ReadyTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Update ready'**
+  String get appUpdateReadyTitle;
+
+  /// In-app updater: ReadyBody
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} has been downloaded and verified.'**
+  String appUpdateReadyBody(String version);
+
+  /// In-app updater: InstallHint
+  ///
+  /// In en, this message translates to:
+  /// **'Android will ask you to confirm the install. If asked, allow Jamaat Time to install apps from this source.'**
+  String get appUpdateInstallHint;
+
+  /// In-app updater: FailedTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Update failed'**
+  String get appUpdateFailedTitle;
+
+  /// In-app updater: ErrorNetwork
+  ///
+  /// In en, this message translates to:
+  /// **'The update could not be downloaded. Check your connection and try again.'**
+  String get appUpdateErrorNetwork;
+
+  /// In-app updater: ErrorStorage
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage to download the update.'**
+  String get appUpdateErrorStorage;
+
+  /// In-app updater: ErrorVerification
+  ///
+  /// In en, this message translates to:
+  /// **'The downloaded file did not pass verification. Please try again.'**
+  String get appUpdateErrorVerification;
+
+  /// In-app updater: ErrorSave
+  ///
+  /// In en, this message translates to:
+  /// **'The update could not be saved. Please try again.'**
+  String get appUpdateErrorSave;
+
+  /// In-app updater: ErrorInstaller
+  ///
+  /// In en, this message translates to:
+  /// **'The installer could not be opened.'**
+  String get appUpdateErrorInstaller;
+
+  /// In-app updater: Later
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get appUpdateLater;
+
+  /// In-app updater: Update
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get appUpdateUpdate;
+
+  /// In-app updater: Cancel
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get appUpdateCancel;
+
+  /// In-app updater: Install
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get appUpdateInstall;
+
+  /// In-app updater: Close
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get appUpdateClose;
+
+  /// In-app updater: Retry
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get appUpdateRetry;
+
+  /// In-app updater: Check
+  ///
+  /// In en, this message translates to:
+  /// **'Check for Updates'**
+  String get appUpdateCheck;
+
+  /// In-app updater: Checking
+  ///
+  /// In en, this message translates to:
+  /// **'Checking...'**
+  String get appUpdateChecking;
+
+  /// In-app updater: UpToDate
+  ///
+  /// In en, this message translates to:
+  /// **'You are using the latest version'**
+  String get appUpdateUpToDate;
+
+  /// In-app updater: Incompatible
+  ///
+  /// In en, this message translates to:
+  /// **'A new version exists, but it does not support this phone.'**
+  String get appUpdateIncompatible;
+
+  /// In-app updater: CheckFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates'**
+  String get appUpdateCheckFailed;
+
+  /// In-app updater: OpenDownloadPage
+  ///
+  /// In en, this message translates to:
+  /// **'Open download page'**
+  String get appUpdateOpenDownloadPage;
 }
 
 class _AppLocalizationsDelegate

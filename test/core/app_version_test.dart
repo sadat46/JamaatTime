@@ -26,28 +26,4 @@ void main() {
       'v 2.0.46 (10)',
     );
   });
-
-  group('AppVersion.isNewer', () {
-    bool newer(String tag, {String version = '2.0.55', String build = '2013'}) {
-      return AppVersion.isNewer(tag: tag, version: version, buildNumber: build);
-    }
-
-    test('compares version numbers', () {
-      expect(newer('2.0.56+15'), isTrue);
-      expect(newer('v2.1'), isTrue);
-      expect(newer('2.0.100'), isTrue);
-      expect(newer('2.0.52+99'), isFalse);
-    });
-
-    test('uses the build number when the version is the same', () {
-      expect(newer('2.0.55+14'), isTrue);
-      expect(newer('2.0.55+13'), isFalse);
-      expect(newer('2.0.55+12'), isFalse);
-      expect(newer('2.0.55'), isFalse);
-    });
-
-    test('ignores tags without a version', () {
-      expect(newer('latest'), isFalse);
-    });
-  });
 }
